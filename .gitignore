@@ -1,0 +1,6 @@
+# Claude Code internal settings
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db

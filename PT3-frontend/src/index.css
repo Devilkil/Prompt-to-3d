@@ -1,0 +1,39 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg:          #f5f4f1;
+  --surface:     #fdfcfa;
+  --border:      #e0deda;
+  --border-mid:  #ccc9c4;
+
+  --ink:         #0e0d0c;
+  --ink-2:       #5a5955;
+  --ink-3:       #9b9894;
+
+  --btn-fill:    #0e0d0c;
+  --btn-text:    #fdfcfa;
+
+  --viewer-bg:   #f2f1ee;
+
+  --panel-height: 560px;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; padding: 0; }
+
+body {
+  font-family: Inter, system-ui, Arial, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  min-height: 100vh;
+}
+
+@media (max-width: 1024px) {
+  :root { --panel-height: 400px; }
+}
+@media (max-width: 640px) {
+  :root { --panel-height: 300px; }
+}

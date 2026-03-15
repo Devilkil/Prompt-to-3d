@@ -1,0 +1,11 @@
+# Requirements for the SDXL conda environment (prompto3d).
+# Install with:
+#
+#   conda activate prompto3d
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+#   pip install -r pipeline/requirements.txt
+
+diffusers>=0.27.0
+transformers>=4.40.0
+accelerate>=0.30.0
+safetensors>=0.4.0
