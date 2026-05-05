@@ -5,7 +5,6 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.routes import generate, images, models, status
-from app.services.hunyuan_client import hunyuan_client
 
 
 @asynccontextmanager
@@ -15,8 +14,8 @@ async def lifespan(app: FastAPI):
     settings.images_dir.mkdir(parents=True, exist_ok=True)
     settings.models_dir.mkdir(parents=True, exist_ok=True)
 
-    # Pre-warm the HF Space connection so the first job doesn't pay cold-start
-    hunyuan_client.connect()
+    # NOTE: HF Space connection is established lazily on first use.
+    # Pre-warming caused startup timeouts when the Space is cold/sleeping.
 
     yield
     # ── Shutdown (nothing to tear down) ───────────────────────────────────────

@@ -6,6 +6,7 @@ Raises SDXLFailedError on non-zero exit so the pipeline orchestrator can
 update job state cleanly.
 """
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -37,7 +38,8 @@ class SDXLRunner:
             *prompt.split(),
         ]
 
-        result = subprocess.run(cmd, shell=False)
+        env = {**os.environ, "SDXL_MODEL_PATH": settings.sdxl_model_path}
+        result = subprocess.run(cmd, shell=False, env=env)
 
         if result.returncode != 0:
             raise SDXLFailedError(

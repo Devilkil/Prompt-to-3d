@@ -1,109 +1,98 @@
 """
-Hunyuan3D-2 client.
+Hunyuan3D-2 local client.
 
-Wraps the gradio_client calls to the tencent/Hunyuan3D-2 HF Space.
-Logic extracted and cleaned up from hunyan_bridge/auto_watch_and_convert.py.
-
-The watchdog file-watcher pattern is intentionally removed: we know the
-PNG is ready because sdxl_runner.run() returned with exit code 0.
+Runs the shape-generation pipeline in-process via the official hy3dgen package
+(installed from hy3dgen-src/).  No HF Space, no API key.
 """
 
-import shutil
 import time
 from pathlib import Path
 
-from gradio_client import Client, handle_file
-
 from app.config import settings
-
-# Hunyuan shape-generation parameters (tuned for quality vs. speed)
-_STEPS = 30
-_GUIDANCE_SCALE = 5.0
-_SEED = 1234
-_OCTREE_RESOLUTION = 256
-_REMBG = True
-_NUM_CHUNKS = 8000
-
-_MAX_RETRIES = 5
-_RETRY_BASE_SLEEP = 20  # seconds; multiplied by attempt number
 
 
 class HunyuanConversionError(Exception):
-    """Raised when all retry attempts to convert PNG → GLB have failed."""
+    """Raised when the local Hunyuan3D-2 pipeline fails."""
 
 
 class HunyuanClient:
     def __init__(self) -> None:
-        self._client: Client | None = None
+        self._pipeline = None
+        self._rembg = None
+        self._vram_gb: float = 0.0
 
     def connect(self) -> None:
-        """
-        Initialise the gradio_client connection to the HF Space.
+        """Load the pipeline and background remover into VRAM (lazy, first job only)."""
+        import torch
+        from hy3dgen.rembg import BackgroundRemover
+        from hy3dgen.shapegen import Hunyuan3DDiTFlowMatchingPipeline
 
-        Called once at app startup so the first job doesn't pay the
-        cold-start cost at generation time.
-        """
-        self._client = Client(settings.hf_space_id)
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+
+        if device == "cuda":
+            self._vram_gb = torch.cuda.get_device_properties(0).total_memory / 1e9
+            print(f"[hunyuan] {torch.cuda.get_device_name(0)} — {self._vram_gb:.1f} GB VRAM")
+
+        print(f"[hunyuan] loading from '{settings.hunyuan_model_path}' ...")
+        t0 = time.time()
+
+        self._pipeline = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(
+            settings.hunyuan_model_path,
+            subfolder="hunyuan3d-dit-v2-0",
+            variant="fp16",                 # loads model.fp16.safetensors — half VRAM
+            use_safetensors=True,
+        )
+        self._rembg = BackgroundRemover()
+
+        print(f"[hunyuan] ready ({time.time() - t0:.1f}s)")
+
+    def _octree_resolution(self) -> int:
+        """384 on ≥20 GB VRAM (smoother mesh), 256 on smaller cards."""
+        return 384 if self._vram_gb >= 20 else 256
 
     def convert(self, image_path: Path, out_glb_path: Path) -> None:
         """
-        Convert a PNG image to a GLB 3D model via Hunyuan3D-2.
+        Convert a PNG image to a GLB 3D model.
 
-        Retries up to _MAX_RETRIES times with exponential backoff to
-        handle HF Space ZeroGPU cold-starts and transient failures.
-
-        Args:
-            image_path:   Path to the source PNG produced by SDXL.
-            out_glb_path: Destination path for the output GLB file.
+        Steps:
+            1. Remove background with BackgroundRemover (rembg).
+            2. Run the DiT shape-generation pipeline.
+            3. Export the trimesh as GLB.
 
         Raises:
-            HunyuanConversionError: If all retry attempts are exhausted.
+            HunyuanConversionError: on any failure.
         """
-        if self._client is None:
+        from PIL import Image
+
+        if self._pipeline is None:
             self.connect()
 
-        last_error: Exception | None = None
+        resolution = self._octree_resolution()
+        print(f"[hunyuan] converting {image_path.name}  resolution={resolution}")
 
-        for attempt in range(1, _MAX_RETRIES + 1):
-            try:
-                result = self._client.predict(  # type: ignore[union-attr]
-                    image=handle_file(str(image_path)),
-                    steps=_STEPS,
-                    guidance_scale=_GUIDANCE_SCALE,
-                    seed=_SEED,
-                    octree_resolution=_OCTREE_RESOLUTION,
-                    check_box_rembg=_REMBG,
-                    num_chunks=_NUM_CHUNKS,
-                    api_name="/shape_generation",
-                )
+        try:
+            image = Image.open(str(image_path)).convert("RGBA")
 
-                # gradio_client returns either a dict with "value" or a plain path string
-                tmp_path = (
-                    result["value"]
-                    if isinstance(result, dict)
-                    else result[0]
-                    if isinstance(result, (list, tuple))
-                    else result
-                )
+            # Remove background before encoding — cleaner edges = better mesh silhouette
+            image = self._rembg(image)
 
-                out_glb_path.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy(str(tmp_path), str(out_glb_path))
-                return
+            t0 = time.time()
+            meshes = self._pipeline(
+                image=image,
+                num_inference_steps=30,
+                guidance_scale=5.0,
+                octree_resolution=resolution,
+                num_chunks=8000,
+            )
+            mesh = meshes[0]
 
-            except Exception as exc:
-                last_error = exc
-                sleep_secs = _RETRY_BASE_SLEEP * attempt
-                print(
-                    f"[hunyuan] attempt {attempt}/{_MAX_RETRIES} failed: {exc}. "
-                    f"Retrying in {sleep_secs}s…"
-                )
-                time.sleep(sleep_secs)
+            out_glb_path.parent.mkdir(parents=True, exist_ok=True)
+            mesh.export(str(out_glb_path))
+            print(f"[hunyuan] saved → {out_glb_path} ({time.time() - t0:.1f}s)")
 
-        raise HunyuanConversionError(
-            f"Hunyuan3D conversion failed after {_MAX_RETRIES} attempts. "
-            f"Last error: {last_error}"
-        )
+        except Exception as exc:
+            raise HunyuanConversionError(f"Hunyuan3D conversion failed: {exc}") from exc
 
 
-# Module-level singleton — connect() is called at app startup
+# Module-level singleton
 hunyuan_client = HunyuanClient()
