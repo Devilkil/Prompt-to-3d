@@ -23,5 +23,14 @@ hy3dgen-src/
 PT3-frontend/node_modules/
 PT3-frontend/dist/
 
-# Secrets
+# Secrets / environment files (contain IPs, tokens, ports)
 .env
+.env.local
+.env.cloud
+*.env
+
+# Misc
+logs/
+*.log
+"New Text Document.txt"
+New Text Document.txt

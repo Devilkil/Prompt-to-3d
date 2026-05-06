@@ -3,31 +3,38 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# PT3-backend/
 BASE_DIR = Path(__file__).resolve().parents[1]
 
 
 class Settings(BaseSettings):
-    # ── Optional overrides ─────────────────────────────────────────────────────
-    # On cloud: leave unset — defaults to the current Python (sys.executable).
-    # On local: set to the conda env python that has torch/diffusers installed.
+    # ── SDXL ──────────────────────────────────────────────────────────────────
     sdxl_python: str = sys.executable
-
-    # SDXL model — HF repo ID (default, downloads on first use) or absolute
-    # path to a local diffusers directory (set via SDXL_MODEL_PATH in .env).
     sdxl_model_path: str = "stabilityai/stable-diffusion-xl-base-1.0"
+    sdxl_refiner_path: str = "stabilityai/stable-diffusion-xl-refiner-1.0"
+    # GPU index for SDXL subprocess.
+    # Single GPU (H100): set to "0"
+    # Multi-GPU (4x RTX 3090): set to "3" to keep GPU 0 free for shape gen
+    sdxl_gpu: str = "0"
 
-    # Hunyuan3D-2 — HF repo ID (default, downloads on first use) or absolute
-    # path to a local model directory (set via HUNYUAN_MODEL_PATH in .env).
-    # hy3dgen caches downloads under HY3DGEN_MODELS (default ~/.cache/hy3dgen).
-    hunyuan_model_path: str = "tencent/Hunyuan3D-2"
+    # ── Hunyuan3D ─────────────────────────────────────────────────────────────
+    hunyuan_model_path: str = "tencent/Hunyuan3D-2.1"
+    hunyuan_texture_model_path: str = "tencent/Hunyuan3D-2"
+    # GPU indices for shape and texture pipelines.
+    # Single GPU (H100 80GB): both on GPU 0 — 80GB handles shape + texture
+    # Multi-GPU (4x RTX 3090): shape=0, texture=2 to avoid VRAM conflict
+    hunyuan_gpu: str = "0"
+    hunyuan_paint_gpu: str = "0"
 
-    host: str = "127.0.0.1"  # Set to 0.0.0.0 on cloud to accept external traffic
+    # HuggingFace token — enables parallel downloads on first run
+    hf_token: str = ""
+
+    # ── Server ────────────────────────────────────────────────────────────────
+    host: str = "127.0.0.1"
     port: int = 8000
-    reload: bool = False  # Enable only for local development
+    reload: bool = False
     allowed_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
-    # ── Structural constants — derived from BASE_DIR, not configurable ─────────
+    # ── Paths (derived, not configurable) ────────────────────────────────────
     images_dir: Path = BASE_DIR / "output" / "images"
     models_dir: Path = BASE_DIR / "output" / "models"
     sdxl_script: Path = BASE_DIR / "pipeline" / "sdxl_generate.py"

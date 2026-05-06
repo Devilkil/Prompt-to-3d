@@ -38,7 +38,15 @@ class SDXLRunner:
             *prompt.split(),
         ]
 
-        env = {**os.environ, "SDXL_MODEL_PATH": settings.sdxl_model_path}
+        env = {
+            **os.environ,
+            "SDXL_MODEL_PATH": settings.sdxl_model_path,
+            "SDXL_REFINER_PATH": settings.sdxl_refiner_path,
+            "CUDA_VISIBLE_DEVICES": settings.sdxl_gpu,
+        }
+        if settings.hf_token:
+            env["HF_TOKEN"] = settings.hf_token
+            env["HUGGING_FACE_HUB_TOKEN"] = settings.hf_token
         result = subprocess.run(cmd, shell=False, env=env)
 
         if result.returncode != 0:
