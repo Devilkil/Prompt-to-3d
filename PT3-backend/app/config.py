@@ -17,6 +17,13 @@ class Settings(BaseSettings):
     sdxl_gpu: str = "0"
 
     # ── Hunyuan3D ─────────────────────────────────────────────────────────────
+    # ── Zero123++ ─────────────────────────────────────────────────────────────
+    # Multi-view synthesis — sits between SDXL and Hunyuan3D.
+    # Generates 6 geometrically consistent orbital views from the front image.
+    # GPU 1 on 4x RTX 3090 (was idle); GPU 0 on H100 (80GB handles all).
+    zero123_gpu: str = "1"
+
+    # ── Hunyuan3D ─────────────────────────────────────────────────────────────
     hunyuan_model_path: str = "tencent/Hunyuan3D-2.1"
     hunyuan_texture_model_path: str = "tencent/Hunyuan3D-2"
     # GPU indices for shape and texture pipelines.

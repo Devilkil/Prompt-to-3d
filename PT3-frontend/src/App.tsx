@@ -62,7 +62,8 @@ export default function App() {
       const LABELS: Record<string, string> = {
         queued:       'queued…',
         sdxl_running: 'generating image…',
-        converting:   'converting to 3d…',
+        multiview:    'synthesising 3D views…',
+        converting:   'converting to 3D…',
         done:         'loading model…',
         failed:       'failed',
       }

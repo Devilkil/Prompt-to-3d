@@ -14,6 +14,7 @@ from enum import Enum
 class JobStatus(str, Enum):
     QUEUED = "queued"
     SDXL_RUNNING = "sdxl_running"
+    MULTIVIEW = "multiview"      # Zero123++ generating consistent orbital views
     CONVERTING = "converting"
     DONE = "done"
     FAILED = "failed"

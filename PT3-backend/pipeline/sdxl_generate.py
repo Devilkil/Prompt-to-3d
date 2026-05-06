@@ -1,17 +1,15 @@
 """
-SDXL multi-view image generation script.
+SDXL image generation script — single high-quality front view.
 
-Generates 4 angle views of the same object in one pipeline load:
-  front (primary), left-45°, right-45°, back
-
-Outputs:
-    <output_dir>/<job_id>.png          ← front  (used for shape gen)
-    <output_dir>/<job_id>_left.png
-    <output_dir>/<job_id>_right.png
-    <output_dir>/<job_id>_back.png
+Generates one 1024×1024 front-facing product image. Zero123++ (the next
+pipeline stage) handles multi-view synthesis from this single image, which
+produces geometrically consistent views far better than SDXL-generated angles.
 
 Called by the backend as a subprocess:
     python sdxl_generate.py <job_id> <output_dir> <prompt words...>
+
+Outputs:
+    <output_dir>/<job_id>.png
 """
 
 import os
@@ -20,18 +18,6 @@ import time
 import warnings
 
 warnings.filterwarnings("ignore")
-
-# (file_suffix, view description for prompt, extra negatives)
-ANGLES = [
-    ("",       "front-facing view, seen directly from the front, centered",
-               "side view, rear view, back view, angled view"),
-    ("_left",  "three-quarter front-left view, 45 degrees to the left of centre",
-               "front view, rear view, right view"),
-    ("_right", "three-quarter front-right view, 45 degrees to the right of centre",
-               "front view, rear view, left view"),
-    ("_back",  "rear view, seen directly from behind, back side of object",
-               "front view, side view"),
-]
 
 
 def parse_args() -> tuple[str, str, str]:
@@ -44,13 +30,12 @@ def parse_args() -> tuple[str, str, str]:
     return job_id, output_dir, prompt_text
 
 
-def build_prompts(user_text: str, view_desc: str, extra_neg: str) -> tuple[str, str]:
+def build_prompts(user_text: str) -> tuple[str, str]:
     prompt = (
         f"studio product photograph of a single {user_text}, "
-        f"{view_desc}, "
-        "object fully visible and uncut, "
+        "front-facing view, seen directly from the front, "
         "floating isolated in air, no base, no stand, no pedestal, no surface, "
-        "pure white background, "
+        "centered in frame, pure white background, "
         "professional studio lighting, even diffuse illumination, "
         "no shadows below object, no ground plane, no floor reflection, "
         "all surface materials clearly visible, visible texture and surface detail, "
@@ -59,11 +44,11 @@ def build_prompts(user_text: str, view_desc: str, extra_neg: str) -> tuple[str, 
         "physically based rendering quality, 8k uhd"
     )
     negative_prompt = (
-        f"{extra_neg}, "
         "multiple objects, duplicate, pair, group, collection, "
         "stand, pedestal, base, platform, display stand, mount, holder, "
         "surface, table, floor, ground, shelf, "
         "shadow underneath, ground shadow, floor reflection, cast shadow, "
+        "side view, angled view, rear view, back view, "
         "cropped, cut off, partial, out of frame, "
         "harsh shadows, dramatic shadows, specular glare, overexposed, "
         "background clutter, props, scene, environment, "
@@ -105,15 +90,10 @@ def load_pipeline():
         vae = None
 
     pipe = StableDiffusionXLPipeline.from_pretrained(
-        model_source,
-        vae=vae,
-        torch_dtype=dtype,
-        use_safetensors=True,
+        model_source, vae=vae, torch_dtype=dtype, use_safetensors=True,
     )
     pipe.scheduler = DPMSolverMultistepScheduler.from_config(
-        pipe.scheduler.config,
-        use_karras_sigmas=True,
-        algorithm_type="dpmsolver++",
+        pipe.scheduler.config, use_karras_sigmas=True, algorithm_type="dpmsolver++",
     )
 
     if device == "cuda":
@@ -159,45 +139,42 @@ def load_refiner(vram_gb: float):
     return refiner
 
 
-def generate_one(pipe, refiner, prompt: str, negative_prompt: str):
+def main() -> None:
+    job_id, output_dir, user_text = parse_args()
+    os.makedirs(output_dir, exist_ok=True)
+    output_path = os.path.join(output_dir, f"{job_id}.png")
+    print(f"[sdxl] job={job_id}  prompt={user_text!r}")
+
+    pipe, vram_gb = load_pipeline()
+    refiner = load_refiner(vram_gb)
+    prompt, negative_prompt = build_prompts(user_text)
+
+    t0 = time.time()
+
     if refiner is not None:
+        print("[sdxl] running base (80% denoising) …")
         latents = pipe(
             prompt=prompt, negative_prompt=negative_prompt,
             num_inference_steps=60, guidance_scale=9.0,
             height=1024, width=1024,
             denoising_end=0.8, output_type="latent",
         ).images
-        return refiner(
+        print("[sdxl] running refiner (20% polish) …")
+        image = refiner(
             prompt=prompt, negative_prompt=negative_prompt,
             num_inference_steps=60, guidance_scale=9.0,
             denoising_start=0.8, image=latents,
         ).images[0]
     else:
-        return pipe(
+        print("[sdxl] running single-stage (60 steps, 1024×1024) …")
+        image = pipe(
             prompt=prompt, negative_prompt=negative_prompt,
             num_inference_steps=60, guidance_scale=9.0,
             height=1024, width=1024,
         ).images[0]
 
-
-def main() -> None:
-    job_id, output_dir, user_text = parse_args()
-    os.makedirs(output_dir, exist_ok=True)
-    print(f"[sdxl] job={job_id}  prompt={user_text!r}  — generating 4 angle views")
-
-    pipe, vram_gb = load_pipeline()
-    refiner = load_refiner(vram_gb)
-
-    for suffix, view_desc, extra_neg in ANGLES:
-        angle_name = suffix.lstrip("_") or "front"
-        output_path = os.path.join(output_dir, f"{job_id}{suffix}.png")
-        prompt, negative_prompt = build_prompts(user_text, view_desc, extra_neg)
-
-        t0 = time.time()
-        print(f"[sdxl] rendering {angle_name} view …")
-        image = generate_one(pipe, refiner, prompt, negative_prompt)
-        image.save(output_path, format="PNG", optimize=False)
-        print(f"[sdxl] {angle_name} → {output_path}  ({time.time() - t0:.1f}s)")
+    image.save(output_path, format="PNG", optimize=False)
+    print(f"[sdxl] saved → {output_path}  ({time.time() - t0:.1f}s)")
 
 
 if __name__ == "__main__":
