@@ -18,6 +18,21 @@ class SDXLFailedError(Exception):
 
 
 class SDXLRunner:
+    @staticmethod
+    def _stringify_output(value: str | bytes | None) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, bytes):
+            return value.decode("utf-8", errors="replace")
+        return value
+
+    @staticmethod
+    def _tail(text: str, limit: int = 2400) -> str:
+        text = text.strip()
+        if len(text) <= limit:
+            return text
+        return "..." + text[-limit:]
+
     def run(self, job_id: str, prompt: str, output_dir: Path) -> None:
         """
         Synchronously run the SDXL generation script.
@@ -35,24 +50,48 @@ class SDXLRunner:
             str(settings.sdxl_script),
             job_id,
             str(output_dir),
-            *prompt.split(),
+            prompt,
         ]
 
-        env = {
-            **os.environ,
-            "SDXL_MODEL_PATH": settings.sdxl_model_path,
-            "SDXL_REFINER_PATH": settings.sdxl_refiner_path,
-            "CUDA_VISIBLE_DEVICES": settings.sdxl_gpu,
-        }
-        if settings.hf_token:
-            env["HF_TOKEN"] = settings.hf_token
-            env["HUGGING_FACE_HUB_TOKEN"] = settings.hf_token
-        result = subprocess.run(cmd, shell=False, env=env)
+        env = {**os.environ, "SDXL_MODEL_PATH": settings.sdxl_model_path}
+        try:
+            result = subprocess.run(
+                cmd,
+                shell=False,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=settings.sdxl_timeout_seconds,
+            )
+        except subprocess.TimeoutExpired as exc:
+            output = "\n".join(
+                part
+                for part in [
+                    self._stringify_output(exc.stdout),
+                    self._stringify_output(exc.stderr),
+                ]
+                if part
+            )
+            raise SDXLFailedError(
+                f"SDXL timed out after {settings.sdxl_timeout_seconds}s "
+                f"(job_id={job_id}). {self._tail(output)}"
+            ) from exc
 
         if result.returncode != 0:
+            output = "\n".join(part for part in [result.stdout, result.stderr] if part)
             raise SDXLFailedError(
                 f"SDXL subprocess exited with code {result.returncode} "
-                f"(job_id={job_id})"
+                f"(job_id={job_id}). {self._tail(output)}"
+            )
+
+        expected_output = output_dir / f"{job_id}.png"
+        if not expected_output.exists() or expected_output.stat().st_size == 0:
+            output = "\n".join(part for part in [result.stdout, result.stderr] if part)
+            raise SDXLFailedError(
+                f"SDXL completed but did not create a valid PNG "
+                f"(job_id={job_id}, expected={expected_output}). {self._tail(output)}"
             )
 
 

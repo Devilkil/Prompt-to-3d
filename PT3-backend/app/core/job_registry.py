@@ -23,6 +23,7 @@ class JobStatus(str, Enum):
 @dataclass
 class JobRecord:
     job_id: str
+    user_id: str
     prompt: str
     status: JobStatus
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
@@ -34,8 +35,13 @@ class JobRegistry:
         self._lock = threading.Lock()
         self._store: dict[str, JobRecord] = {}
 
-    def create(self, job_id: str, prompt: str) -> JobRecord:
-        record = JobRecord(job_id=job_id, prompt=prompt, status=JobStatus.QUEUED)
+    def create(self, job_id: str, user_id: str, prompt: str) -> JobRecord:
+        record = JobRecord(
+            job_id=job_id,
+            user_id=user_id,
+            prompt=prompt,
+            status=JobStatus.QUEUED,
+        )
         with self._lock:
             self._store[job_id] = record
         return record

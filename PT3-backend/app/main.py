@@ -1,10 +1,12 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.core.database import init_db
 from app.config import settings
-from app.routes import generate, images, models, status
+from app.routes import admin, auth, generate, images, jobs, models, status
+from app.services.pipeline import pipeline
 
 
 @asynccontextmanager
@@ -13,9 +15,10 @@ async def lifespan(app: FastAPI):
     # Create output directories so generation never fails on a fresh clone
     settings.images_dir.mkdir(parents=True, exist_ok=True)
     settings.models_dir.mkdir(parents=True, exist_ok=True)
+    init_db()
 
-    # NOTE: HF Space connection is established lazily on first use.
-    # Pre-warming caused startup timeouts when the Space is cold/sleeping.
+    # NOTE: Model pipelines are established lazily on first use.
+    # Loading at startup makes local boot slow and can fail on machines without GPU access.
 
     yield
     # ── Shutdown (nothing to tear down) ───────────────────────────────────────
@@ -32,12 +35,25 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_methods=["GET", "POST", "HEAD"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
+
+@app.middleware("http")
+async def add_security_headers(request, call_next) -> Response:
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
+
 # ── Routes ────────────────────────────────────────────────────────────────────
+app.include_router(auth.router)
+app.include_router(admin.router)
 app.include_router(generate.router)
+app.include_router(jobs.router)
 app.include_router(status.router)
 app.include_router(models.router)
 app.include_router(images.router)
@@ -45,4 +61,4 @@ app.include_router(images.router)
 
 @app.get("/health", tags=["meta"])
 def health() -> dict:
-    return {"status": "ok", "busy": False}
+    return {"status": "ok", "busy": pipeline.is_busy}

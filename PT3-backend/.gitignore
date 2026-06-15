@@ -19,6 +19,8 @@ env/
 ENV/
 
 # Generated output — never commit model/image files
+data/
+benchmark_runs/
 output/images/
 output/models/
 *.glb

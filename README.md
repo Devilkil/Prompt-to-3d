@@ -10,8 +10,8 @@ Generate interactive 3D models from a text prompt. Type a description, hit **Gen
 |---|---|
 | Frontend | React 19 · TypeScript · Vite · Tailwind CSS · Three.js |
 | Backend | FastAPI · Pydantic v2 · Uvicorn |
-| Pipeline | SDXL (text → PNG) → Hunyuan3D-2 (PNG → GLB) |
-| Output | GLB (binary glTF) served over HTTP |
+| Pipeline | SDXL (text -> PNG) -> Hunyuan3D-2.1 shape generation (PNG -> GLB) |
+| Output | GLB (binary glTF) served over HTTP; optional Cloudflare R2 object storage |
 
 ---
 
@@ -43,7 +43,7 @@ prompt-to-3d/
     │   └── services/
     │       ├── pipeline.py             # Orchestrator — runs both steps in background thread
     │       ├── sdxl_runner.py          # Blocking SDXL subprocess wrapper
-    │       └── hunyuan_client.py       # Hunyuan3D-2 HF Space client + retry logic
+    │       └── hunyuan_client.py       # Local Hunyuan3D-2 hy3dgen client
     ├── pipeline/
     │   ├── sdxl_generate.py            # SDXL script (runs inside prompto3d conda env)
     │   └── requirements.txt            # Deps for the SDXL conda env
@@ -65,7 +65,7 @@ prompt-to-3d/
 - Node.js 18+
 - Python 3.11+ (for the FastAPI server)
 - Anaconda / Miniconda with a `prompto3d` env that has `torch` + `diffusers`
-- A Hugging Face account (Hunyuan3D-2 Space is public, no token needed)
+- Network access for first-time model downloads, or local model directories
 
 ---
 
@@ -100,7 +100,8 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Open `.env` and set `SDXL_PYTHON` to the `python.exe` inside your conda env:
+Open `.env` and set `SDXL_PYTHON` to the `python.exe` inside your conda env if
+your FastAPI virtualenv does not have torch/diffusers installed:
 
 ```ini
 SDXL_PYTHON=C:\Users\YourName\anaconda3\envs\prompto3d\python.exe
@@ -122,8 +123,34 @@ python run.py
 cd PT3-frontend
 npm install
 npm run dev
-# → http://localhost:5173
+# -> http://localhost:5173
 ```
+
+---
+
+## Deploy Frontend To Vercel
+
+The GPU backend should stay on a GPU host such as RunPod, Vast.ai, Lambda Labs,
+or your own GPU server. Vercel should host the Vite frontend only.
+
+In Vercel:
+
+1. Import the Git repository.
+2. Set **Root Directory** to `PT3-frontend`.
+3. Use the detected **Vite** framework settings.
+4. Add environment variable:
+   ```ini
+   VITE_API_URL=https://your-public-backend-url
+   ```
+5. Deploy.
+
+Then update `PT3-backend/.env` on the backend host:
+
+```ini
+ALLOWED_ORIGINS=["https://your-project.vercel.app","http://localhost:5173","http://127.0.0.1:5173"]
+```
+
+Restart the backend after changing CORS settings.
 
 ---
 
@@ -133,11 +160,22 @@ npm run dev
 
 | Variable | Required | Description | Default |
 |---|---|---|---|
-| `SDXL_PYTHON` | **Yes** | `python.exe` inside your SDXL conda env | — |
-| `HF_SPACE_ID` | No | Hugging Face Space for 3D conversion | `tencent/Hunyuan3D-2` |
+| `SDXL_MODEL_PATH` | No | HF repo ID or local diffusers SDXL directory | `stabilityai/stable-diffusion-xl-base-1.0` |
+| `HUNYUAN_MODEL_PATH` | No | HF repo ID or local Hunyuan3D directory | `tencent/Hunyuan3D-2.1` |
+| `HUNYUAN_SUBFOLDER` | No | Hunyuan shape-model subfolder. Use `hunyuan3d-dit-v2-0` for old 2.0 fallback. | `hunyuan3d-dit-v2-1` |
+| `HUNYUAN_REPO_PATH` | No | Local Hunyuan3D-2.1 repo path; adds `hy3dshape` to Python imports. | unset |
+| `SDXL_PYTHON` | No | Python executable used for the SDXL subprocess | current Python |
+| `SDXL_TIMEOUT_SECONDS` | No | Max seconds allowed for SDXL image generation | `900` |
+| `DATABASE_URL` | No | Supabase/Postgres URL for users, sessions, and job history. Overrides SQLite when set. | unset |
+| `DATABASE_PATH` | No | SQLite DB for users, sessions, and jobs | `PT3-backend/data/app.db` |
+| `SESSION_TTL_HOURS` | No | Login session lifetime | `168` |
+| `R2_ACCOUNT_ID` | No | Cloudflare account ID for R2 object storage | unset |
+| `R2_ACCESS_KEY_ID` | No | Cloudflare R2 access key ID | unset |
+| `R2_SECRET_ACCESS_KEY` | No | Cloudflare R2 secret access key | unset |
+| `R2_BUCKET_NAME` | No | Private R2 bucket for generated PNG and GLB files | unset |
 | `HOST` | No | Bind address | `127.0.0.1` |
 | `PORT` | No | Bind port | `8000` |
-| `ALLOWED_ORIGINS` | No | CORS origins (JSON array) | `["http://localhost:5173"]` |
+| `ALLOWED_ORIGINS` | No | CORS origins (JSON array) | `["http://localhost:5173","http://127.0.0.1:5173"]` |
 
 > **All output paths are relative to the project.**
 > `output/images/` and `output/models/` are created automatically on startup.
@@ -150,6 +188,55 @@ npm run dev
 |---|---|---|---|
 | `VITE_API_URL` | No | Backend base URL | `http://127.0.0.1:8000` |
 
+### Supabase Data Storage
+
+Use Supabase Postgres when the GPU host should not be the source of truth for
+profiles and job history.
+
+1. Create a Supabase project.
+2. Copy the Postgres connection string from Project Settings -> Database.
+   The transaction pooler URL is usually best for hosted app backends.
+3. Set it on the backend host:
+   ```ini
+   DATABASE_URL=postgresql://postgres.xxxxx:password@aws-0-region.pooler.supabase.com:6543/postgres
+   ```
+4. Restart the backend.
+
+To migrate existing CheapCUDA SQLite data into Supabase:
+
+```bash
+cd PT3-backend
+DATABASE_URL='postgresql://...' ./venv/bin/python scripts/migrate_sqlite_to_postgres.py \
+  --sqlite-path /root/Prompt-to-3d/data/app.db
+```
+
+Supabase stores users, sessions, and job rows. Use Cloudflare R2 for the bulky
+generated image/GLB files so they survive GPU deletion and do not fill the GPU disk.
+
+### Cloudflare R2 File Storage
+
+Create a private R2 bucket, then create an R2 API token with object read/write
+access for that bucket. Set these on the backend host:
+
+```ini
+R2_ACCOUNT_ID=your-cloudflare-account-id
+R2_ACCESS_KEY_ID=your-r2-access-key-id
+R2_SECRET_ACCESS_KEY=your-r2-secret-access-key
+R2_BUCKET_NAME=prompt-to-3d
+```
+
+Restart the backend after changing `.env`. New generations will upload their PNG
+and GLB files to R2, while `/image/{job_id}` and `/glb/{job_id}.glb` still enforce
+login and job ownership before streaming files back to the browser.
+
+To upload older GPU files into R2 after setting the variables:
+
+```bash
+cd PT3-backend
+python scripts/backfill_r2_objects.py --dry-run
+python scripts/backfill_r2_objects.py
+```
+
 ---
 
 ## How It Works
@@ -160,12 +247,12 @@ User types prompt
       ▼
 POST /generate  →  202 Accepted + job_id
       │
-      ▼  [background daemon thread]
+      ▼  [background worker thread]
       │
       ├─ SDXL runs locally on GPU  (~2-3 min)
       │  → output/images/{job_id}.png
       │
-      ├─ Hunyuan3D-2 called via HF Space API  (~1-2 min, 5 retries)
+      ├─ Hunyuan3D-2 runs locally, then unloads from VRAM  (~1-2 min)
       │  → output/models/{job_id}.glb
       │
       └─ status → DONE
@@ -186,14 +273,46 @@ Only one job runs at a time (single GPU). Concurrent requests receive `409 Confl
 ### `POST /generate`
 ```json
 // Request
-{ "prompt": "low poly dinosaur, gray matte surface, game asset" }
+{
+  "prompt": "low poly dinosaur, gray matte surface, game asset",
+  "quality_preset": "balanced"
+}
 
 // 202 Accepted
-{ "status": "started", "job_id": "a1b2c3d4e5" }
+{ "status": "started", "job_id": "a1b2c3d4e5", "quality_preset": "balanced" }
 
 // 409 Conflict — pipeline busy
 { "detail": "Pipeline is busy. Wait for the current job to finish." }
 ```
+
+Requires `Authorization: Bearer <token>`.
+
+`quality_preset` is optional and defaults to `balanced`:
+- `fast`: lower Hunyuan steps/resolution for quicker previews
+- `balanced`: default production setting
+- `quality`: higher Hunyuan steps/chunks where VRAM allows
+
+### `POST /auth/register`
+```json
+{ "user_id": "athar", "password": "password123", "display_name": "Athar" }
+```
+
+### `POST /auth/login`
+```json
+{ "user_id": "athar", "password": "password123" }
+```
+
+Both auth endpoints return:
+```json
+{
+  "access_token": "session-token",
+  "token_type": "bearer",
+  "user": { "user_id": "athar", "display_name": "Athar", "created_at": "..." }
+}
+```
+
+### `GET /jobs`
+Returns only the authenticated user's generation history.
 
 ### `GET /status/{job_id}`
 ```json
@@ -205,6 +324,22 @@ Only one job runs at a time (single GPU). Concurrent requests receive `409 Confl
   "error": null
 }
 ```
+
+### Quality Benchmark
+
+Run the 30-prompt general-object benchmark through the live authenticated API:
+
+```bash
+cd PT3-backend
+PT3_BENCHMARK_PASSWORD='admin-password' python scripts/run_quality_benchmark.py \
+  --api-base http://127.0.0.1:8000 \
+  --user-id admin \
+  --quality-preset balanced
+```
+
+The script creates normal generation jobs, so Supabase history and Cloudflare R2
+storage are exercised when configured. It writes a review JSON file under
+`PT3-backend/benchmark_runs/`.
 
 ### `GET /glb/{job_id}.glb`
 Returns the `.glb` file (`model/gltf-binary`) when ready, `404` while still running.
@@ -238,4 +373,4 @@ npm run build
 
 - `.env` and `output/` are gitignored. Never commit them.
 - The viewer normalises all GLB materials to a flat gray `MeshStandardMaterial` for a consistent look.
-- The Hunyuan3D-2 HF Space connection is pre-warmed at backend startup to avoid cold-start delay on the first job.
+- Hunyuan3D-2 runs locally through `hy3dgen`. It is unloaded after each job so the next SDXL subprocess has clean VRAM.

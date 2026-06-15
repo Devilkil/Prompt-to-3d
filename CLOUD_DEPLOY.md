@@ -7,10 +7,11 @@
 | Component | Status | Notes |
 |---|---|---|
 | SDXL image generation | Ready | Loads from local path or HF repo ID via `SDXL_MODEL_PATH` |
-| Hunyuan3D-2 conversion | Ready | Loads from local directory or HF repo ID via `HUNYUAN_MODEL_PATH` |
+| Hunyuan3D conversion | Ready | Defaults to Hunyuan3D-2.1; old 2.0 works by changing `HUNYUAN_MODEL_PATH` and `HUNYUAN_SUBFOLDER` |
 | FastAPI server | Ready | Host/port/reload all configurable via `.env` |
 | Docker | Ready | Single-command build and run |
-| Job state | In-memory only | Restarts lose history — fine for personal use |
+| Job state | SQLite or Supabase | Use `DATABASE_URL` for Supabase Postgres; fallback is `DATABASE_PATH` SQLite |
+| Generated files | Local disk or Cloudflare R2 | Set `R2_*` variables to persist PNG/GLB files outside the GPU |
 | Concurrency | 1 job at a time | Thread lock enforces this — matches single GPU |
 
 ---
@@ -105,7 +106,7 @@ ALLOWED_ORIGINS=["http://localhost:5173","http://127.0.0.1:5173"]
 User prompt
     │
     ▼
-POST /generate  →  daemon thread
+POST /generate  →  background worker thread
                       │
                       ├─ Step 1: sdxl_generate.py (subprocess)
                       │    Loads SDXL from SDXL_MODEL_PATH
@@ -115,12 +116,12 @@ POST /generate  →  daemon thread
                       └─ Step 2: hy3dgen in-process
                              Loads Hunyuan3D-2 from HUNYUAN_MODEL_PATH
                              PNG → GLB  (~30–90s)
-                             Stays resident in VRAM for next job
+                             Unloads from VRAM after the job
 ```
 
 **Why SDXL is a subprocess:** Its process exit frees VRAM completely before Hunyuan3D-2 loads. Running both at the same time would exceed 24 GB.
 
-**Why Hunyuan3D-2 stays in-process:** Loading takes 20–30 seconds. Keeping it alive in VRAM means every job after the first pays zero load cost.
+**Why Hunyuan3D-2 unloads after conversion:** SDXL and Hunyuan are large enough that keeping both around can cause the next job to OOM on modest GPUs. Reloading Hunyuan each job is slower, but it keeps peak VRAM predictable.
 
 ---
 
@@ -172,8 +173,8 @@ Peak VRAM is `max(SDXL, Hunyuan)` not their sum, because they run sequentially.
 ### 7.1 Install hy3dgen
 
 ```bash
-git clone https://github.com/Tencent/Hunyuan3D-2 /workspace/Hunyuan3D-2
-pip install -e /workspace/Hunyuan3D-2
+git clone https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1 /workspace/Hunyuan3D-2.1
+pip install -r /workspace/Hunyuan3D-2.1/requirements.txt
 ```
 
 ### 7.2 Install Python dependencies
@@ -192,9 +193,9 @@ from huggingface_hub import snapshot_download
 # SDXL
 snapshot_download("stabilityai/stable-diffusion-xl-base-1.0",
                   local_dir="/workspace/models/sdxl")
-# Hunyuan3D-2
-snapshot_download("tencent/Hunyuan3D-2",
-                  local_dir="/workspace/models/hunyuan3d-2")
+# Hunyuan3D-2.1
+snapshot_download("tencent/Hunyuan3D-2.1",
+                  local_dir="/workspace/models/hunyuan3d-2.1")
 EOF
 ```
 
@@ -222,11 +223,18 @@ git clone <your-repo-url> /workspace/Prompt-to-3d
 ```bash
 cat > /workspace/Prompt-to-3d/PT3-backend/.env <<'EOF'
 SDXL_MODEL_PATH=/workspace/models/sdxl
-HUNYUAN_MODEL_PATH=/workspace/models/hunyuan3d-2
+HUNYUAN_MODEL_PATH=/workspace/models/hunyuan3d-2.1
+HUNYUAN_SUBFOLDER=hunyuan3d-dit-v2-1
+HUNYUAN_REPO_PATH=/workspace/Hunyuan3D-2.1
 HOST=0.0.0.0
 PORT=8000
 RELOAD=false
-ALLOWED_ORIGINS=["*"]
+# DATABASE_URL=postgresql://postgres.xxxxx:password@aws-0-region.pooler.supabase.com:6543/postgres
+# R2_ACCOUNT_ID=your-cloudflare-account-id
+# R2_ACCESS_KEY_ID=your-r2-access-key-id
+# R2_SECRET_ACCESS_KEY=your-r2-secret-access-key
+# R2_BUCKET_NAME=prompt-to-3d
+ALLOWED_ORIGINS=["https://your-frontend.example.com","http://localhost:5173"]
 EOF
 ```
 
@@ -248,22 +256,29 @@ curl http://localhost:8000/health
 
 ---
 
-## Part 8 — Connect the Frontend
+## Part 8 - Deploy And Connect The Frontend On Vercel
 
 1. On RunPod pod page → **Connect** → copy HTTP URL for port 8000
    Looks like: `https://abc123-8000.proxy.runpod.net`
 
-2. Set in `PT3-frontend/.env`:
+2. In Vercel, import this repository and use these project settings:
+   - Root Directory: `PT3-frontend`
+   - Framework Preset: `Vite`
+   - Install Command: `npm ci`
+   - Build Command: `npm run build`
+   - Output Directory: `dist`
+
+3. Add this Vercel environment variable:
    ```ini
    VITE_API_URL=https://abc123-8000.proxy.runpod.net
    ```
 
-3. Update backend `.env` ALLOWED_ORIGINS:
+4. Update backend `.env` ALLOWED_ORIGINS:
    ```ini
    ALLOWED_ORIGINS=["https://your-frontend.vercel.app","http://localhost:5173"]
    ```
 
-4. Restart the server: `Ctrl+C` → `python run.py`
+5. Restart the server: `Ctrl+C` -> `python run.py`
 
 ---
 
@@ -286,12 +301,13 @@ Mount the models volume so container restarts don't re-download weights.
 
 | Error | Cause | Fix |
 |---|---|---|
-| `ModuleNotFoundError: hy3dgen` | Package not installed | `cd /workspace/Hunyuan3D-2 && pip install -e .` |
+| `ModuleNotFoundError: hy3dshape` | Hunyuan3D-2.1 package path not installed | Install Hunyuan3D-2.1 requirements and run backend from a shell with `/workspace/Hunyuan3D-2.1/hy3dshape` importable |
 | `CUDA out of memory` | Both models in VRAM simultaneously | Verify SDXL subprocess exits before Hunyuan loads — check logs |
 | `Connection refused` | Server bound to 127.0.0.1 | Set `HOST=0.0.0.0` in `.env` |
 | CORS error in browser | Frontend URL not in allowed origins | Add frontend URL to `ALLOWED_ORIGINS` in `.env` |
 | First request very slow | Model loading or HF download | Wait 2–5 min on first request; mount a persistent volume to cache |
 | `No such file or directory` (model path) | Path typo in `.env` | Use forward slashes even on Windows: `C:/models/...` |
+| Generated files disappear after GPU deletion | Outputs stayed only on GPU disk | Configure Cloudflare R2 and run `python scripts/backfill_r2_objects.py` |
 
 ---
 
@@ -303,6 +319,7 @@ Mount the models volume so container restarts don't re-download weights.
 - [ ] `HOST=0.0.0.0` in cloud `.env`
 - [ ] `RELOAD=false` in cloud `.env`
 - [ ] `ALLOWED_ORIGINS` locked to specific URLs (not `["*"]`)
+- [ ] `R2_*` variables set if the GPU may be deleted or replaced
 - [ ] Models on a persistent volume (survive pod restart)
 - [ ] Server running in `tmux` (survives SSH disconnect)
 - [ ] `curl /health` returns 200
@@ -315,8 +332,8 @@ Mount the models volume so container restarts don't re-download weights.
 # ── On the cloud server ──────────────────────────────────────────────────────
 
 # 1. hy3dgen
-git clone https://github.com/Tencent/Hunyuan3D-2 /workspace/Hunyuan3D-2
-pip install -e /workspace/Hunyuan3D-2
+git clone https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1 /workspace/Hunyuan3D-2.1
+pip install -r /workspace/Hunyuan3D-2.1/requirements.txt
 
 # 2. Python deps
 pip install -r /workspace/Prompt-to-3d/PT3-backend/requirements.txt
@@ -326,17 +343,24 @@ pip install diffusers transformers accelerate safetensors
 python -c "
 from huggingface_hub import snapshot_download
 snapshot_download('stabilityai/stable-diffusion-xl-base-1.0', local_dir='/workspace/models/sdxl')
-snapshot_download('tencent/Hunyuan3D-2', local_dir='/workspace/models/hunyuan3d-2')
+snapshot_download('tencent/Hunyuan3D-2.1', local_dir='/workspace/models/hunyuan3d-2.1')
 "
 
 # 4. Configure
 cat > /workspace/Prompt-to-3d/PT3-backend/.env <<'EOF'
 SDXL_MODEL_PATH=/workspace/models/sdxl
-HUNYUAN_MODEL_PATH=/workspace/models/hunyuan3d-2
+HUNYUAN_MODEL_PATH=/workspace/models/hunyuan3d-2.1
+HUNYUAN_SUBFOLDER=hunyuan3d-dit-v2-1
+HUNYUAN_REPO_PATH=/workspace/Hunyuan3D-2.1
 HOST=0.0.0.0
 PORT=8000
 RELOAD=false
-ALLOWED_ORIGINS=["*"]
+# DATABASE_URL=postgresql://postgres.xxxxx:password@aws-0-region.pooler.supabase.com:6543/postgres
+# R2_ACCOUNT_ID=your-cloudflare-account-id
+# R2_ACCESS_KEY_ID=your-r2-access-key-id
+# R2_SECRET_ACCESS_KEY=your-r2-secret-access-key
+# R2_BUCKET_NAME=prompt-to-3d
+ALLOWED_ORIGINS=["https://your-frontend.example.com","http://localhost:5173"]
 EOF
 
 # 5. Run

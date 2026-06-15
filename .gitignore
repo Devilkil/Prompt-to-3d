@@ -9,6 +9,8 @@ Thumbs.db
 models/
 
 # Backend outputs
+PT3-backend/data/
+PT3-backend/benchmark_runs/
 PT3-backend/output/
 
 # Python
