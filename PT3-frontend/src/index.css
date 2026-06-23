@@ -1124,6 +1124,13 @@ button:disabled {
   height: 100%;
 }
 
+.models-card-preview > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .models-card-preview span {
   max-width: calc(100% - 56px);
   padding: 8px 12px;

@@ -6,7 +6,6 @@ import {
   useState,
   type FormEvent,
 } from 'react'
-import ModelPreview from '@/components/Viewer/ModelPreview'
 import ThreeViewer from '@/components/Viewer/ThreeViewer'
 import * as api from '@/lib/api'
 import type {
@@ -129,7 +128,7 @@ export default function App() {
   const viewerObjectUrlRef = useRef<string | null>(null)
   const fullViewerObjectUrlRef = useRef<string | null>(null)
   const generatedImageObjectUrlRef = useRef<string | null>(null)
-  const modelUrlsRef = useRef<Record<string, string>>({})
+  const imageUrlsRef = useRef<Record<string, string>>({})
 
   const [booting, setBooting] = useState(true)
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY))
@@ -159,7 +158,7 @@ export default function App() {
   const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null)
   const [jobs, setJobs] = useState<JobSummary[]>([])
   const [jobsLoading, setJobsLoading] = useState(false)
-  const [modelUrls, setModelUrls] = useState<Record<string, string>>({})
+  const [imageUrls, setImageUrls] = useState<Record<string, string>>({})
   const [visibleModelCount, setVisibleModelCount] = useState(6)
   const [adminJobs, setAdminJobs] = useState<JobSummary[]>([])
   const [trainingExamples, setTrainingExamples] = useState<TrainingExample[]>([])
@@ -179,10 +178,10 @@ export default function App() {
     }
   }, [])
 
-  const revokeModelPreviews = useCallback(() => {
-    Object.values(modelUrlsRef.current).forEach((url) => URL.revokeObjectURL(url))
-    modelUrlsRef.current = {}
-    setModelUrls({})
+  const revokeImagePreviews = useCallback(() => {
+    Object.values(imageUrlsRef.current).forEach((url) => URL.revokeObjectURL(url))
+    imageUrlsRef.current = {}
+    setImageUrls({})
   }, [])
 
   const revokeViewerUrl = useCallback((urlRef: { current: string | null }) => {
@@ -194,7 +193,7 @@ export default function App() {
 
   const clearSession = useCallback(() => {
     stopPoll()
-    revokeModelPreviews()
+    revokeImagePreviews()
     revokeViewerUrl(viewerObjectUrlRef)
     revokeViewerUrl(fullViewerObjectUrlRef)
     localStorage.removeItem(TOKEN_KEY)
@@ -209,7 +208,7 @@ export default function App() {
     setGenerationStepIndex(0)
     revokeViewerUrl(generatedImageObjectUrlRef)
     setActiveView('create')
-  }, [revokeModelPreviews, revokeViewerUrl, stopPoll])
+  }, [revokeImagePreviews, revokeViewerUrl, stopPoll])
 
   const refreshJobs = useCallback(
     async (activeToken = token) => {
@@ -218,23 +217,23 @@ export default function App() {
 
       try {
         const nextJobs = await api.jobs(activeToken)
-        const nextModelUrls: Record<string, string> = {}
+        const nextImageUrls: Record<string, string> = {}
 
         await Promise.all(
           nextJobs.map(async (job) => {
-            if (!job.has_glb) return
+            if (!job.has_image) return
             try {
-              const blob = await api.glbBlob(job.job_id, activeToken)
-              nextModelUrls[job.job_id] = URL.createObjectURL(blob)
+              const blob = await api.imageBlob(job.job_id, activeToken)
+              nextImageUrls[job.job_id] = URL.createObjectURL(blob)
             } catch {
-              // A job can report a model that disappears during cleanup; omit its preview.
+              // A job can report an image that disappears during cleanup; omit its thumbnail.
             }
           }),
         )
 
-        revokeModelPreviews()
-        modelUrlsRef.current = nextModelUrls
-        setModelUrls(nextModelUrls)
+        revokeImagePreviews()
+        imageUrlsRef.current = nextImageUrls
+        setImageUrls(nextImageUrls)
         setJobs(nextJobs)
       } catch (error) {
         if (error instanceof api.ApiError && error.status === 401) clearSession()
@@ -242,7 +241,18 @@ export default function App() {
         setJobsLoading(false)
       }
     },
-    [clearSession, revokeModelPreviews, token],
+    [clearSession, revokeImagePreviews, token],
+  )
+
+  const waitForViewer = useCallback(
+    async (targetRef: { current: ViewerHandle | null }) => {
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        if (targetRef.current) return targetRef.current
+        await new Promise((resolve) => window.setTimeout(resolve, 50))
+      }
+      return null
+    },
+    [],
   )
 
   const loadModelBlob = useCallback(
@@ -252,8 +262,9 @@ export default function App() {
       targetRef: { current: ViewerHandle | null } = viewerRef,
       urlRef: { current: string | null } = viewerObjectUrlRef,
     ) => {
+      const viewer = await waitForViewer(targetRef)
       const objectUrl = URL.createObjectURL(blob)
-      const loaded = await targetRef.current?.loadGLBFromUrl(objectUrl, successMessage)
+      const loaded = await viewer?.loadGLBFromUrl(objectUrl, successMessage)
       if (loaded) {
         revokeViewerUrl(urlRef)
         urlRef.current = objectUrl
@@ -262,7 +273,7 @@ export default function App() {
       }
       return Boolean(loaded)
     },
-    [revokeViewerUrl],
+    [revokeViewerUrl, waitForViewer],
   )
 
   const loadJobModel = useCallback(
@@ -407,12 +418,12 @@ export default function App() {
   useEffect(() => {
     return () => {
       stopPoll()
-      revokeModelPreviews()
+      revokeImagePreviews()
       revokeViewerUrl(viewerObjectUrlRef)
       revokeViewerUrl(fullViewerObjectUrlRef)
       revokeViewerUrl(generatedImageObjectUrlRef)
     }
-  }, [revokeModelPreviews, revokeViewerUrl, stopPoll])
+  }, [revokeImagePreviews, revokeViewerUrl, stopPoll])
 
   useEffect(() => {
     const latestImageJob = jobs.find((job) => job.has_image)
@@ -809,10 +820,10 @@ export default function App() {
             {visibleJobs.map((job) => (
               <article className="models-gallery-card" key={job.job_id}>
                 <div className="models-card-preview">
-                  {modelUrls[job.job_id] ? (
-                    <ModelPreview url={modelUrls[job.job_id]} />
+                  {imageUrls[job.job_id] ? (
+                    <img src={imageUrls[job.job_id]} alt={job.prompt || 'Generated model image'} />
                   ) : (
-                    <span>{job.status === 'done' ? 'Model ready' : STATUS_LABELS[job.status]}</span>
+                    <span>{job.status === 'done' ? 'Image preview unavailable' : STATUS_LABELS[job.status]}</span>
                   )}
                 </div>
                 <div className="models-card-actions">
@@ -918,8 +929,8 @@ export default function App() {
 
             <aside className="full-model-side-panel" aria-label="Selected model progress">
               <div className="full-model-side-preview">
-                {selectedJobId && modelUrls[selectedJobId] ? (
-                  <ModelPreview url={modelUrls[selectedJobId]} />
+                {selectedJobId && imageUrls[selectedJobId] ? (
+                  <img src={imageUrls[selectedJobId]} alt={selectedJob?.prompt || 'Generated model image'} />
                 ) : (
                   <img src="/generation-side-preview.png" alt="" aria-hidden="true" />
                 )}
