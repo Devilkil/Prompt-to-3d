@@ -21,7 +21,7 @@ async def lifespan(app: FastAPI):
     # Loading at startup makes local boot slow and can fail on machines without GPU access.
 
     yield
-    # ── Shutdown (nothing to tear down) ───────────────────────────────────────
+    # Shutdown
 
 
 app = FastAPI(
@@ -35,7 +35,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
-    allow_methods=["GET", "POST", "HEAD"],
+    allow_methods=["GET", "POST", "PATCH", "HEAD"],
     allow_headers=["Authorization", "Content-Type"],
 )
 

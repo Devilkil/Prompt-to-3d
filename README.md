@@ -161,14 +161,19 @@ Restart the backend after changing CORS settings.
 | Variable | Required | Description | Default |
 |---|---|---|---|
 | `SDXL_MODEL_PATH` | No | HF repo ID or local diffusers SDXL directory | `stabilityai/stable-diffusion-xl-base-1.0` |
+| `SDXL_LORA_PATH` | No | Optional products/props LoRA directory or weights path | unset |
+| `SDXL_LORA_SCALE` | No | Optional LoRA strength for SDXL inference | `1.0` |
 | `HUNYUAN_MODEL_PATH` | No | HF repo ID or local Hunyuan3D directory | `tencent/Hunyuan3D-2.1` |
+| `HUNYUAN_FINETUNED_MODEL_PATH` | No | Optional fine-tuned Hunyuan checkpoint path; base model remains fallback | unset |
 | `HUNYUAN_SUBFOLDER` | No | Hunyuan shape-model subfolder. Use `hunyuan3d-dit-v2-0` for old 2.0 fallback. | `hunyuan3d-dit-v2-1` |
 | `HUNYUAN_REPO_PATH` | No | Local Hunyuan3D-2.1 repo path; adds `hy3dshape` to Python imports. | unset |
 | `SDXL_PYTHON` | No | Python executable used for the SDXL subprocess | current Python |
 | `SDXL_TIMEOUT_SECONDS` | No | Max seconds allowed for SDXL image generation | `900` |
 | `DATABASE_URL` | No | Supabase/Postgres URL for users, sessions, and job history. Overrides SQLite when set. | unset |
 | `DATABASE_PATH` | No | SQLite DB for users, sessions, and jobs | `PT3-backend/data/app.db` |
-| `SESSION_TTL_HOURS` | No | Login session lifetime | `168` |
+| `SESSION_TTL_HOURS` | No | Login session lifetime | `72` |
+| `MIN_PASSWORD_CHARS` | No | Minimum password length | `12` |
+| `AUTH_RATE_LIMIT_ATTEMPTS` | No | Auth attempts per window before 429 | `5` |
 | `R2_ACCOUNT_ID` | No | Cloudflare account ID for R2 object storage | unset |
 | `R2_ACCESS_KEY_ID` | No | Cloudflare R2 access key ID | unset |
 | `R2_SECRET_ACCESS_KEY` | No | Cloudflare R2 secret access key | unset |
@@ -203,6 +208,39 @@ profiles and job history.
 4. Restart the backend.
 
 To migrate existing CheapCUDA SQLite data into Supabase:
+
+### Background SDXL LoRA Training
+
+The current app already supports loading a trained SDXL LoRA for inference via
+`SDXL_LORA_PATH`, but LoRA training itself runs outside the FastAPI server.
+
+On a Linux GPU host, the helper scripts in `PT3-backend/scripts/` can manage a
+background SDXL LoRA run using Hugging Face Diffusers' official
+`train_text_to_image_lora_sdxl.py` script:
+
+```bash
+export DIFFUSERS_DIR=/root/diffusers
+export TRAIN_DATA_DIR=/root/datasets/products-props
+export OUTPUT_ROOT=/root/training/sdxl-lora
+bash PT3-backend/scripts/start_sdxl_lora_bg.sh
+```
+
+Check status and logs:
+
+```bash
+bash PT3-backend/scripts/lora_bg_status.sh
+```
+
+Stop the latest run:
+
+```bash
+bash PT3-backend/scripts/stop_sdxl_lora_bg.sh
+```
+
+Notes:
+- You must clone `diffusers` and install its example dependencies on the GPU host first.
+- You must provide either `DATASET_NAME` or `TRAIN_DATA_DIR`.
+- The app currently stores training-review metadata, but it does not auto-build a LoRA dataset yet.
 
 ```bash
 cd PT3-backend

@@ -1,4 +1,4 @@
-# Prompt-to-3D — Cloud GPU Deployment Guide
+# Prompt-to-3D â€” Cloud GPU Deployment Guide
 
 ---
 
@@ -12,45 +12,45 @@
 | Docker | Ready | Single-command build and run |
 | Job state | SQLite or Supabase | Use `DATABASE_URL` for Supabase Postgres; fallback is `DATABASE_PATH` SQLite |
 | Generated files | Local disk or Cloudflare R2 | Set `R2_*` variables to persist PNG/GLB files outside the GPU |
-| Concurrency | 1 job at a time | Thread lock enforces this — matches single GPU |
+| Concurrency | 1 job at a time | Thread lock enforces this â€” matches single GPU |
 
 ---
 
 ## What Model Files You Have Locally
 
-### SDXL — Complete, usable right now
+### SDXL â€” Complete, usable right now
 
 Full diffusers model cached at:
 ```
 C:\Users\project\.cache\huggingface\hub\models--stabilityai--stable-diffusion-xl-base-1.0\
   snapshots\462165984030d82259a11f4367a4eed129e94a7b\
 ```
-Contains: UNet, VAE, text encoders, tokenizers, scheduler — everything needed.
+Contains: UNet, VAE, text encoders, tokenizers, scheduler â€” everything needed.
 Set `SDXL_MODEL_PATH` to this path to skip any download.
 
-### Hunyuan3D-2 — Incomplete, needs one more step
+### Hunyuan3D-2 â€” Incomplete, needs one more step
 
 What you have in ComfyUI:
 ```
 C:\Users\athar\Documents\ComfyUI\models\hy3dgen\
-  hunyuan3d-dit-v2-0-fp16.safetensors        ← DiT shape model weights only
+  hunyuan3d-dit-v2-0-fp16.safetensors        â† DiT shape model weights only
 ```
 
 What `from_pretrained()` also needs (not present locally):
 ```
 tencent/Hunyuan3D-2/
-  model_index.json                            ← pipeline config
-  hunyuan3d-dit-v2-0/config.json             ← architecture config
-  hunyuan3d-sdf-v2-0/                        ← SDF mesh decoder (separate model)
+  model_index.json                            â† pipeline config
+  hunyuan3d-dit-v2-0/config.json             â† architecture config
+  hunyuan3d-sdf-v2-0/                        â† SDF mesh decoder (separate model)
 ```
 
 The single `.safetensors` file is just the DiT transformer weights.
-The SDF decoder (which converts latents → 3D mesh) is a different model entirely and is missing.
-**You need to download the remaining parts once** — see Part 1 below.
+The SDF decoder (which converts latents â†’ 3D mesh) is a different model entirely and is missing.
+**You need to download the remaining parts once** â€” see Part 1 below.
 
 ---
 
-## Part 1 — Complete the Hunyuan3D-2 Model Download
+## Part 1 â€” Complete the Hunyuan3D-2 Model Download
 
 Run this once on your local machine (or on the cloud GPU):
 
@@ -66,7 +66,7 @@ snapshot_download(
 )
 ```
 
-This downloads the config files + SDF decoder (~3–4 GB) into `C:/models/Hunyuan3D-2`.
+This downloads the config files + SDF decoder (~3â€“4 GB) into `C:/models/Hunyuan3D-2`.
 
 Then set `HUNYUAN_MODEL_PATH=C:/models/Hunyuan3D-2` in your `.env`.
 
@@ -79,12 +79,12 @@ copy "C:\Users\athar\Documents\ComfyUI\models\hy3dgen\hunyuan3d-dit-v2-0-fp16.sa
 
 ---
 
-## Part 2 — Local `.env` (Run on Your PC)
+## Part 2 â€” Local `.env` (Run on Your PC)
 
 Create `PT3-backend/.env`:
 
 ```ini
-# SDXL: use the local HF cache — no download needed
+# SDXL: use the local HF cache â€” no download needed
 SDXL_MODEL_PATH=C:/Users/project/.cache/huggingface/hub/models--stabilityai--stable-diffusion-xl-base-1.0/snapshots/462165984030d82259a11f4367a4eed129e94a7b
 
 # Hunyuan3D-2: full model directory (after completing Part 1)
@@ -100,22 +100,22 @@ ALLOWED_ORIGINS=["http://localhost:5173","http://127.0.0.1:5173"]
 
 ---
 
-## Part 3 — How the Pipeline Works
+## Part 3 â€” How the Pipeline Works
 
 ```
 User prompt
-    │
-    ▼
-POST /generate  →  background worker thread
-                      │
-                      ├─ Step 1: sdxl_generate.py (subprocess)
-                      │    Loads SDXL from SDXL_MODEL_PATH
-                      │    text → 768×768 PNG  (~20–40s on cloud GPU)
-                      │    Process exits → VRAM fully freed
-                      │
-                      └─ Step 2: hy3dgen in-process
+    â”‚
+    â–¼
+POST /generate  â†’  background worker thread
+                      â”‚
+                      â”œâ”€ Step 1: sdxl_generate.py (subprocess)
+                      â”‚    Loads SDXL from SDXL_MODEL_PATH
+                      â”‚    text â†’ 768Ã—768 PNG  (~20â€“40s on cloud GPU)
+                      â”‚    Process exits â†’ VRAM fully freed
+                      â”‚
+                      â””â”€ Step 2: hy3dgen in-process
                              Loads Hunyuan3D-2 from HUNYUAN_MODEL_PATH
-                             PNG → GLB  (~30–90s)
+                             PNG â†’ GLB  (~30â€“90s)
                              Unloads from VRAM after the job
 ```
 
@@ -125,50 +125,50 @@ POST /generate  →  background worker thread
 
 ---
 
-## Part 4 — GPU Requirements
+## Part 4 â€” GPU Requirements
 
 | VRAM | Verdict |
 |---|---|
-| 8 GB | Too small — SDXL alone needs ~7 GB |
-| 16 GB (T4, RTX 3080 Ti) | Works — comfortable margin |
+| 8 GB | Too small â€” SDXL alone needs ~7 GB |
+| 16 GB (T4, RTX 3080 Ti) | Works â€” comfortable margin |
 | 24 GB (A10G, RTX 3090/4090) | Ideal |
-| 40–80 GB (A100) | Overkill but fast |
+| 40â€“80 GB (A100) | Overkill but fast |
 
 Peak VRAM is `max(SDXL, Hunyuan)` not their sum, because they run sequentially.
 
 ---
 
-## Part 5 — Cloud Provider
+## Part 5 â€” Cloud Provider
 
 ### Recommended: RunPod
 
-- Persistent pods — files survive between sessions
-- Pre-built PyTorch images — CUDA already set up
-- Port forwarding — your frontend can reach the backend
-- ~$0.39–0.76/hr for 24 GB GPU
+- Persistent pods â€” files survive between sessions
+- Pre-built PyTorch images â€” CUDA already set up
+- Port forwarding â€” your frontend can reach the backend
+- ~$0.39â€“0.76/hr for 24 GB GPU
 
 | Provider | $/hr | Notes |
 |---|---|---|
-| RunPod | $0.39–0.76 | Best balance of ease + cost |
-| Vast.ai | $0.20–0.40 | Cheapest, less reliable |
-| Lambda Labs | $0.50–1.10 | Clean UI, reserved options |
-| Modal | pay/sec | Avoid — cold start per request kills UX |
+| RunPod | $0.39â€“0.76 | Best balance of ease + cost |
+| Vast.ai | $0.20â€“0.40 | Cheapest, less reliable |
+| Lambda Labs | $0.50â€“1.10 | Clean UI, reserved options |
+| Modal | pay/sec | Avoid â€” cold start per request kills UX |
 
 ---
 
-## Part 6 — RunPod Setup
+## Part 6 â€” RunPod Setup
 
-1. Go to **runpod.io → Deploy → GPU Cloud → + Deploy**
+1. Go to **runpod.io â†’ Deploy â†’ GPU Cloud â†’ + Deploy**
 2. GPU: **RTX A5000 (24 GB)** or **A10G**
 3. Template: **RunPod PyTorch 2.2** (has Python + CUDA already)
 4. Container disk: **50 GB** (models + OS)
 5. Volume disk: **30 GB** at `/workspace` (survives restarts, store models here)
 6. Expose TCP port: **8000**
-7. Click Deploy → wait → connect via SSH
+7. Click Deploy â†’ wait â†’ connect via SSH
 
 ---
 
-## Part 7 — Cloud Server Setup (SSH Commands)
+## Part 7 â€” Cloud Server Setup (SSH Commands)
 
 ### 7.1 Install hy3dgen
 
@@ -186,7 +186,7 @@ pip install diffusers>=0.27.0 transformers>=4.40.0 accelerate>=0.30.0 safetensor
 
 ### 7.3 Get the models onto the cloud server
 
-**Option A — Download from HF directly on the server (simplest):**
+**Option A â€” Download from HF directly on the server (simplest):**
 ```bash
 python - <<'EOF'
 from huggingface_hub import snapshot_download
@@ -199,7 +199,7 @@ snapshot_download("tencent/Hunyuan3D-2.1",
 EOF
 ```
 
-**Option B — Upload your local models via SCP (faster, uses files you already have):**
+**Option B â€” Upload your local models via SCP (faster, uses files you already have):**
 ```bash
 # Run on your LOCAL Windows machine in PowerShell:
 # Upload SDXL (the full HF cache snapshot folder):
@@ -258,7 +258,7 @@ curl http://localhost:8000/health
 
 ## Part 8 - Deploy And Connect The Frontend On Vercel
 
-1. On RunPod pod page → **Connect** → copy HTTP URL for port 8000
+1. On RunPod pod page â†’ **Connect** â†’ copy HTTP URL for port 8000
    Looks like: `https://abc123-8000.proxy.runpod.net`
 
 2. In Vercel, import this repository and use these project settings:
@@ -282,7 +282,7 @@ curl http://localhost:8000/health
 
 ---
 
-## Part 9 — Docker (Alternative)
+## Part 9 â€” Docker (Alternative)
 
 ```bash
 docker build -t prompt-to-3d .
@@ -297,23 +297,23 @@ Mount the models volume so container restarts don't re-download weights.
 
 ---
 
-## Part 10 — Common Issues
+## Part 10 â€” Common Issues
 
 | Error | Cause | Fix |
 |---|---|---|
 | `ModuleNotFoundError: hy3dshape` | Hunyuan3D-2.1 package path not installed | Install Hunyuan3D-2.1 requirements and run backend from a shell with `/workspace/Hunyuan3D-2.1/hy3dshape` importable |
-| `CUDA out of memory` | Both models in VRAM simultaneously | Verify SDXL subprocess exits before Hunyuan loads — check logs |
+| `CUDA out of memory` | Both models in VRAM simultaneously | Verify SDXL subprocess exits before Hunyuan loads â€” check logs |
 | `Connection refused` | Server bound to 127.0.0.1 | Set `HOST=0.0.0.0` in `.env` |
 | CORS error in browser | Frontend URL not in allowed origins | Add frontend URL to `ALLOWED_ORIGINS` in `.env` |
-| First request very slow | Model loading or HF download | Wait 2–5 min on first request; mount a persistent volume to cache |
+| First request very slow | Model loading or HF download | Wait 2â€“5 min on first request; mount a persistent volume to cache |
 | `No such file or directory` (model path) | Path typo in `.env` | Use forward slashes even on Windows: `C:/models/...` |
 | Generated files disappear after GPU deletion | Outputs stayed only on GPU disk | Configure Cloudflare R2 and run `python scripts/backfill_r2_objects.py` |
 
 ---
 
-## Part 11 — Production Checklist
+## Part 11 â€” Production Checklist
 
-- [ ] Part 1 complete — Hunyuan3D-2 full model directory downloaded
+- [ ] Part 1 complete â€” Hunyuan3D-2 full model directory downloaded
 - [ ] `SDXL_MODEL_PATH` points to a real directory (run `ls` to confirm)
 - [ ] `HUNYUAN_MODEL_PATH` points to a real directory (run `ls` to confirm)
 - [ ] `HOST=0.0.0.0` in cloud `.env`
@@ -326,10 +326,10 @@ Mount the models volume so container restarts don't re-download weights.
 
 ---
 
-## Quick Reference — Everything in One Block
+## Quick Reference â€” Everything in One Block
 
 ```bash
-# ── On the cloud server ──────────────────────────────────────────────────────
+# â”€â”€ On the cloud server â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 # 1. hy3dgen
 git clone https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1 /workspace/Hunyuan3D-2.1
@@ -339,7 +339,7 @@ pip install -r /workspace/Hunyuan3D-2.1/requirements.txt
 pip install -r /workspace/Prompt-to-3d/PT3-backend/requirements.txt
 pip install diffusers transformers accelerate safetensors
 
-# 3. Download models (or upload via SCP — see Part 7.3)
+# 3. Download models (or upload via SCP â€” see Part 7.3)
 python -c "
 from huggingface_hub import snapshot_download
 snapshot_download('stabilityai/stable-diffusion-xl-base-1.0', local_dir='/workspace/models/sdxl')

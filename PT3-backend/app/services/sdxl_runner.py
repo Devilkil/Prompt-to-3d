@@ -53,7 +53,13 @@ class SDXLRunner:
             prompt,
         ]
 
-        env = {**os.environ, "SDXL_MODEL_PATH": settings.sdxl_model_path}
+        env = {
+            **os.environ,
+            "SDXL_MODEL_PATH": settings.sdxl_model_path,
+            "SDXL_LORA_SCALE": str(settings.sdxl_lora_scale),
+        }
+        if settings.sdxl_lora_path:
+            env["SDXL_LORA_PATH"] = settings.sdxl_lora_path
         try:
             result = subprocess.run(
                 cmd,

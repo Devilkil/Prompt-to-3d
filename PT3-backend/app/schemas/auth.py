@@ -51,6 +51,14 @@ class LoginRequest(BaseModel):
     def user_id_valid(cls, value: str) -> str:
         return _as_value_error(validate_user_id, value)
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+    @field_validator("new_password")
+    @classmethod
+    def password_valid(cls, value: str) -> str:
+        return _as_value_error(validate_password, value)
 
 class AuthResponse(BaseModel):
     access_token: str

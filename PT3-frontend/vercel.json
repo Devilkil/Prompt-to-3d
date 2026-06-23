@@ -34,7 +34,7 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "http://91.224.44.226:50200/$1"
+      "destination": "http://91.224.44.226:50007/$1"
     },
     {
       "source": "/(.*)",

@@ -60,7 +60,9 @@ or Hunyuan model weights.
    RELOAD=false
    ALLOWED_ORIGINS='["https://prompt-to-3d-frontend.vercel.app","http://localhost:5173","http://127.0.0.1:5173"]'
    DATABASE_URL=<SUPABASE_POSTGRES_URL>
-   SESSION_TTL_HOURS=168
+   SESSION_TTL_HOURS=72
+MIN_PASSWORD_CHARS=12
+AUTH_RATE_LIMIT_ATTEMPTS=5
    ADMIN_USER_IDS='["admin"]'
    R2_ACCOUNT_ID=<CLOUDFLARE_ACCOUNT_ID>
    R2_ACCESS_KEY_ID=<R2_ACCESS_KEY_ID>
@@ -69,7 +71,10 @@ or Hunyuan model weights.
 
    # Models are separate. Do not add/download them for API-only testing.
    SDXL_MODEL_PATH=/root/models/sdxl
+   SDXL_LORA_PATH=
+   SDXL_LORA_SCALE=1.0
    HUNYUAN_MODEL_PATH=/root/models/hunyuan3d-2.1
+   HUNYUAN_FINETUNED_MODEL_PATH=
    HUNYUAN_SUBFOLDER=hunyuan3d-dit-v2-1
    HUNYUAN_REPO_PATH=/root/Hunyuan3D-2.1
    SDXL_TIMEOUT_SECONDS=900

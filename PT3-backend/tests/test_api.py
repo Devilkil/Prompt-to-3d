@@ -22,7 +22,7 @@ class ApiTests(unittest.TestCase):
         settings.images_dir = self.root / "output" / "images"
         settings.models_dir = self.root / "output" / "models"
         settings.admin_user_ids = ["admin"]
-        settings.min_password_chars = 8
+        settings.min_password_chars = 12
         settings.auth_rate_limit_attempts = 8
         settings.auth_rate_limit_window_seconds = 900
         settings.hunyuan_model_path = "tencent/Hunyuan3D-2.1"
@@ -43,7 +43,7 @@ class ApiTests(unittest.TestCase):
             "/auth/register",
             json={
                 "user_id": user_id,
-                "password": "Strongpass123",
+                "password": "Strongpass123!",
                 "display_name": f"{user_id} profile",
             },
         )
@@ -65,11 +65,11 @@ class ApiTests(unittest.TestCase):
             token = self._register(client)
             duplicate = client.post(
                 "/auth/register",
-                json={"user_id": "athar", "password": "Strongpass123"},
+                json={"user_id": "athar", "password": "Strongpass123!"},
             )
             login = client.post(
                 "/auth/login",
-                json={"user_id": "athar", "password": "Strongpass123"},
+                json={"user_id": "athar", "password": "Strongpass123!"},
             )
             me = client.get("/auth/me", headers=self._auth(login.json()["access_token"]))
             logout = client.post("/auth/logout", headers=self._auth(login.json()["access_token"]))
@@ -83,6 +83,42 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(logout.status_code, 200)
         self.assertEqual(revoked.status_code, 401)
 
+
+    def test_change_password_rotates_credentials_and_revokes_other_sessions(self) -> None:
+        with self._client() as client:
+            token = self._register(client, "secureuser")
+            second_login = client.post(
+                "/auth/login",
+                json={"user_id": "secureuser", "password": "Strongpass123!"},
+            )
+            self.assertEqual(second_login.status_code, 200)
+            second_token = second_login.json()["access_token"]
+
+            weak = client.post(
+                "/auth/change-password",
+                json={"current_password": "Strongpass123!", "new_password": "password123"},
+                headers=self._auth(token),
+            )
+            changed = client.post(
+                "/auth/change-password",
+                json={"current_password": "Strongpass123!", "new_password": "BetterPass123!"},
+                headers=self._auth(token),
+            )
+            old_login = client.post(
+                "/auth/login",
+                json={"user_id": "secureuser", "password": "Strongpass123!"},
+            )
+            new_login = client.post(
+                "/auth/login",
+                json={"user_id": "secureuser", "password": "BetterPass123!"},
+            )
+            revoked = client.get("/auth/me", headers=self._auth(second_token))
+
+        self.assertEqual(weak.status_code, 422)
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(old_login.status_code, 401)
+        self.assertEqual(new_login.status_code, 200)
+        self.assertEqual(revoked.status_code, 401)
     def test_auth_rejects_weak_or_invalid_credentials(self) -> None:
         with self._client() as client:
             weak = client.post(
@@ -91,7 +127,7 @@ class ApiTests(unittest.TestCase):
             )
             bad_login = client.post(
                 "/auth/login",
-                json={"user_id": "missing", "password": "Strongpass123"},
+                json={"user_id": "missing", "password": "Strongpass123!"},
             )
 
         self.assertEqual(weak.status_code, 422)
@@ -133,6 +169,7 @@ class ApiTests(unittest.TestCase):
                 if client.get("/health").json()["busy"] is False:
                     break
                 time.sleep(0.05)
+
 
     def test_generate_rejects_empty_and_long_prompt(self) -> None:
         with self._client() as client:
@@ -205,6 +242,52 @@ class ApiTests(unittest.TestCase):
         self.assertNotIn("password_hash", exported.text)
         self.assertNotIn("password_salt", exported.text)
 
+
+
+    def test_admin_training_examples_workflow(self) -> None:
+        settings.admin_user_ids = ["admin"]
+        with self._client() as client:
+            admin_token = self._register(client, "admin")
+            user_token = self._register(client, "regular")
+            job_store.create_job(
+                "3333333333",
+                "regular",
+                "ceramic mug product prop",
+                settings.images_dir / "3333333333.png",
+                settings.models_dir / "3333333333.glb",
+                QualityPreset.QUALITY,
+            )
+
+            denied = client.post(
+                "/admin/training/examples",
+                json={"job_id": "3333333333", "failure_label": "bad_shape"},
+                headers=self._auth(user_token),
+            )
+            created = client.post(
+                "/admin/training/examples",
+                json={
+                    "job_id": "3333333333",
+                    "failure_label": "bad_shape",
+                    "admin_notes": "Handle collapsed.",
+                    "include_in_hunyuan": True,
+                },
+                headers=self._auth(admin_token),
+            )
+            examples = client.get("/admin/training/examples", headers=self._auth(admin_token))
+            exported = client.get("/admin/training/examples.csv", headers=self._auth(admin_token))
+            config = client.get("/admin/training/config", headers=self._auth(admin_token))
+
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(created.status_code, 201, created.text)
+        self.assertEqual(created.json()["prompt"], "ceramic mug product prop")
+        self.assertEqual(created.json()["failure_label"], "bad_shape")
+        self.assertTrue(created.json()["include_in_hunyuan"])
+        self.assertEqual(examples.status_code, 200)
+        self.assertEqual(len(examples.json()), 1)
+        self.assertEqual(exported.status_code, 200)
+        self.assertIn("ceramic mug product prop", exported.text)
+        self.assertEqual(config.status_code, 200)
+        self.assertEqual(config.json()["hunyuan_model_path"], "tencent/Hunyuan3D-2.1")
 
 if __name__ == "__main__":
     unittest.main()

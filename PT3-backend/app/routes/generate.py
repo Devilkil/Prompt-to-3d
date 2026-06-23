@@ -20,8 +20,8 @@ def generate(
     """
     Start a 3D generation job.
 
-    - **202 Accepted** – job queued, returns `job_id`
-    - **409 Conflict** – pipeline is already running
+    - **202 Accepted** - job queued, returns `job_id`
+    - **409 Conflict** - pipeline is already running
     """
     job_id = pipeline.start_job(user.user_id, body.prompt, body.quality_preset)
 

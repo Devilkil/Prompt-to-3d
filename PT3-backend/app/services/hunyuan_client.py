@@ -64,7 +64,8 @@ class HunyuanClient:
             from hy3dgen.rembg import BackgroundRemover
             from hy3dgen.shapegen import Hunyuan3DDiTFlowMatchingPipeline
 
-        model_key = (settings.hunyuan_model_path, settings.hunyuan_subfolder)
+        model_path = settings.hunyuan_finetuned_model_path or settings.hunyuan_model_path
+        model_key = (model_path, settings.hunyuan_subfolder)
         if self._pipeline is not None and self._loaded_model_key == model_key:
             return
 
@@ -74,7 +75,7 @@ class HunyuanClient:
             print(f"[hunyuan] {torch.cuda.get_device_name(0)} - {self._vram_gb:.1f} GB VRAM")
 
         print(
-            f"[hunyuan] loading from '{settings.hunyuan_model_path}' "
+            f"[hunyuan] loading from '{model_path}' "
             f"subfolder='{settings.hunyuan_subfolder}' ..."
         )
         t0 = time.time()
@@ -89,13 +90,13 @@ class HunyuanClient:
 
         try:
             self._pipeline = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(
-                settings.hunyuan_model_path,
+                model_path,
                 **load_kwargs,
             )
         except TypeError:
             load_kwargs.pop("variant", None)
             self._pipeline = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(
-                settings.hunyuan_model_path,
+                model_path,
                 **load_kwargs,
             )
         self._rembg = BackgroundRemover()

@@ -9,7 +9,16 @@ import {
 import ModelPreview from '@/components/Viewer/ModelPreview'
 import ThreeViewer from '@/components/Viewer/ThreeViewer'
 import * as api from '@/lib/api'
-import type { JobStatus, JobSummary, QualityPreset, User, ViewerHandle } from '@/types'
+import type {
+  JobStatus,
+  JobSummary,
+  QualityPreset,
+  TrainingConfig,
+  TrainingExample,
+  TrainingFailureLabel,
+  User,
+  ViewerHandle,
+} from '@/types'
 
 const TOKEN_KEY = 'pt3_access_token'
 
@@ -27,13 +36,99 @@ const QUALITY_LABELS: Record<QualityPreset, string> = {
   quality: 'Quality',
 }
 
-type AppView = 'create' | 'models' | 'profile'
+const GENERATION_STEPS = [
+  'Understanding Your Prompt',
+  'Generating Concept Image',
+  'Converting Image to 3D Model',
+  'Optimizing & Building GLB',
+  'Preparing Interactive Viewport',
+  '3D Model Ready for Preview',
+]
+
+const TRAINING_LABELS: Record<TrainingFailureLabel, string> = {
+  bad_image: 'Bad image',
+  bad_shape: 'Bad shape',
+  bad_texture: 'Bad texture',
+  missing_parts: 'Missing parts',
+  wrong_category: 'Wrong category',
+  preview_failed: 'Preview failed',
+  good_reference: 'Good reference',
+}
+
+type AppView = 'create' | 'models' | 'viewer' | 'profile'
 type AuthMode = 'login' | 'signup'
+
+function ArrowIcon({ direction = 'down' }: { direction?: 'down' | 'up' }) {
+  return (
+    <svg
+      className={`arrow-icon arrow-icon-${direction}`}
+      xmlns="http://www.w3.org/2000/svg"
+      width="15"
+      height="18"
+      viewBox="0 0 15 18"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M8.36377 1C8.36377 0.447715 7.91605 7.24234e-08 7.36377 0C6.81148 -7.24234e-08 6.36377 0.447715 6.36377 1L7.36377 1L8.36377 1ZM6.65666 17.7071C7.04718 18.0976 7.68035 18.0976 8.07087 17.7071L14.4348 11.3431C14.8254 10.9526 14.8254 10.3195 14.4348 9.92893C14.0443 9.53841 13.4111 9.53841 13.0206 9.92893L7.36377 15.5858L1.70691 9.92893C1.31639 9.53841 0.683225 9.53841 0.292701 9.92893C-0.0978239 10.3195 -0.097824 10.9526 0.2927 11.3431L6.65666 17.7071ZM7.36377 1L6.36377 1L6.36377 17L7.36377 17L8.36377 17L8.36377 1L7.36377 1Z"
+        fill="currentColor"
+      />
+    </svg>
+  )
+}
+
+function EyeIcon() {
+  return (
+    <svg
+      className="eye-icon"
+      xmlns="http://www.w3.org/2000/svg"
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M2.25 12C3.72 8.64 7.12 6.25 12 6.25C16.88 6.25 20.28 8.64 21.75 12C20.28 15.36 16.88 17.75 12 17.75C7.12 17.75 3.72 15.36 2.25 12Z"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="12" r="3.25" stroke="currentColor" strokeWidth="1.8" />
+    </svg>
+  )
+}
+
+function RefreshIcon() {
+  return (
+    <svg
+      className="refresh-icon"
+      xmlns="http://www.w3.org/2000/svg"
+      width="18"
+      height="18"
+      viewBox="0 0 18 18"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M15.75 8.25C15.75 4.94 13.06 2.25 9.75 2.25C7.72 2.25 5.93 3.26 4.85 4.8L3.75 3.7V7.5H7.55L5.93 5.88C6.73 4.6 8.14 3.75 9.75 3.75C12.23 3.75 14.25 5.77 14.25 8.25C14.25 10.73 12.23 12.75 9.75 12.75C8.02 12.75 6.52 11.77 5.77 10.33L4.44 11.02C5.44 12.94 7.44 14.25 9.75 14.25C13.06 14.25 15.75 11.56 15.75 8.25Z"
+        fill="currentColor"
+      />
+    </svg>
+  )
+}
 
 export default function App() {
   const viewerRef = useRef<ViewerHandle>(null)
+  const fullViewerRef = useRef<ViewerHandle>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const viewerObjectUrlRef = useRef<string | null>(null)
+  const fullViewerObjectUrlRef = useRef<string | null>(null)
+  const generatedImageObjectUrlRef = useRef<string | null>(null)
   const modelUrlsRef = useRef<Record<string, string>>({})
 
   const [booting, setBooting] = useState(true)
@@ -47,6 +142,8 @@ export default function App() {
     password: '',
     display_name: '',
   })
+  const [passwordForm, setPasswordForm] = useState({ current_password: '', new_password: '' })
+  const [passwordLoading, setPasswordLoading] = useState(false)
 
   const [activeView, setActiveView] = useState<AppView>('create')
   const [prompt, setPrompt] = useState('')
@@ -54,10 +151,20 @@ export default function App() {
   const [status, setStatus] = useState('Ready')
   const [rotationLabel, setRotationLabel] = useState('Auto rotate on')
   const [modelLoaded, setModelLoaded] = useState(false)
+  const [fullModelLoaded, setFullModelLoaded] = useState(false)
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null)
+  const [activeGenerationJobId, setActiveGenerationJobId] = useState<string | null>(null)
   const [generating, setGenerating] = useState(false)
+  const [generationStepIndex, setGenerationStepIndex] = useState(0)
+  const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null)
   const [jobs, setJobs] = useState<JobSummary[]>([])
   const [jobsLoading, setJobsLoading] = useState(false)
   const [modelUrls, setModelUrls] = useState<Record<string, string>>({})
+  const [visibleModelCount, setVisibleModelCount] = useState(6)
+  const [adminJobs, setAdminJobs] = useState<JobSummary[]>([])
+  const [trainingExamples, setTrainingExamples] = useState<TrainingExample[]>([])
+  const [trainingConfig, setTrainingConfig] = useState<TrainingConfig | null>(null)
+  const [trainingLoading, setTrainingLoading] = useState(false)
 
   const stats = useMemo(() => {
     const completed = jobs.filter((job) => job.status === 'done').length
@@ -78,24 +185,29 @@ export default function App() {
     setModelUrls({})
   }, [])
 
-  const revokeViewerUrl = useCallback(() => {
-    if (viewerObjectUrlRef.current) {
-      URL.revokeObjectURL(viewerObjectUrlRef.current)
-      viewerObjectUrlRef.current = null
+  const revokeViewerUrl = useCallback((urlRef: { current: string | null }) => {
+    if (urlRef.current) {
+      URL.revokeObjectURL(urlRef.current)
+      urlRef.current = null
     }
   }, [])
 
   const clearSession = useCallback(() => {
     stopPoll()
     revokeModelPreviews()
-    revokeViewerUrl()
+    revokeViewerUrl(viewerObjectUrlRef)
+    revokeViewerUrl(fullViewerObjectUrlRef)
     localStorage.removeItem(TOKEN_KEY)
     setToken(null)
     setUser(null)
     setJobs([])
+    setActiveGenerationJobId(null)
+    setGeneratedImageUrl(null)
     setPrompt('')
     setStatus('Ready')
     setModelLoaded(false)
+    setGenerationStepIndex(0)
+    revokeViewerUrl(generatedImageObjectUrlRef)
     setActiveView('create')
   }, [revokeModelPreviews, revokeViewerUrl, stopPoll])
 
@@ -134,13 +246,17 @@ export default function App() {
   )
 
   const loadModelBlob = useCallback(
-    async (blob: Blob, successMessage: string) => {
+    async (
+      blob: Blob,
+      successMessage: string,
+      targetRef: { current: ViewerHandle | null } = viewerRef,
+      urlRef: { current: string | null } = viewerObjectUrlRef,
+    ) => {
       const objectUrl = URL.createObjectURL(blob)
-      const loaded = await viewerRef.current?.loadGLBFromUrl(objectUrl, successMessage)
+      const loaded = await targetRef.current?.loadGLBFromUrl(objectUrl, successMessage)
       if (loaded) {
-        revokeViewerUrl()
-        viewerObjectUrlRef.current = objectUrl
-        setModelLoaded(true)
+        revokeViewerUrl(urlRef)
+        urlRef.current = objectUrl
       } else {
         URL.revokeObjectURL(objectUrl)
       }
@@ -155,7 +271,9 @@ export default function App() {
       setStatus('Loading model')
       try {
         const blob = await api.glbBlob(jobId, activeToken)
-        return await loadModelBlob(blob, '3D model loaded')
+        const loaded = await loadModelBlob(blob, '3D model loaded')
+        if (loaded) setModelLoaded(true)
+        return loaded
       } catch (error) {
         setStatus(error instanceof Error ? error.message : 'Model could not load')
         return false
@@ -164,10 +282,59 @@ export default function App() {
     [loadModelBlob, token],
   )
 
+  const loadJobImage = useCallback(
+    async (jobId: string, activeToken = token) => {
+      if (!activeToken) return false
+      try {
+        const blob = await api.imageBlob(jobId, activeToken)
+        const objectUrl = URL.createObjectURL(blob)
+        revokeViewerUrl(generatedImageObjectUrlRef)
+        generatedImageObjectUrlRef.current = objectUrl
+        setGeneratedImageUrl(objectUrl)
+        return true
+      } catch (error) {
+        if (error instanceof api.ApiError && error.status === 404) return false
+        return false
+      }
+    },
+    [revokeViewerUrl, token],
+  )
+
   const openJobInViewer = async (jobId: string) => {
-    setActiveView('create')
-    await loadJobModel(jobId)
+    setSelectedJobId(jobId)
+    setFullModelLoaded(false)
+    setStatus('Loading model')
+    setActiveView('viewer')
   }
+
+  useEffect(() => {
+    if (activeView !== 'viewer' || !selectedJobId || !token) return
+    let cancelled = false
+
+    const loadSelectedModel = async () => {
+      setStatus('Loading model')
+      try {
+        const blob = await api.glbBlob(selectedJobId, token)
+        if (cancelled) return
+        setFullModelLoaded(false)
+        const loaded = await loadModelBlob(
+          blob,
+          '3D model loaded',
+          fullViewerRef,
+          fullViewerObjectUrlRef,
+        )
+        if (!cancelled && loaded) setFullModelLoaded(true)
+      } catch (error) {
+        if (!cancelled) setStatus(error instanceof Error ? error.message : 'Model could not load')
+      }
+    }
+
+    loadSelectedModel()
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeView, loadModelBlob, selectedJobId, token])
 
   const startPolling = useCallback(
     (jobId: string, activeToken: string) => {
@@ -178,9 +345,25 @@ export default function App() {
           setStatus(STATUS_LABELS[nextStatus.status] ?? nextStatus.status)
           await refreshJobs(activeToken)
 
-          if (nextStatus.status === 'done') {
+          if (nextStatus.status === 'queued') {
+            setGenerationStepIndex(0)
+          } else if (nextStatus.status === 'sdxl_running') {
+            setGenerationStepIndex(1)
+          } else if (nextStatus.status === 'converting') {
+            setGenerationStepIndex(2)
+            await loadJobImage(jobId, activeToken)
+          } else if (nextStatus.status === 'done') {
             stopPoll()
-            await loadJobModel(jobId, activeToken)
+            setGenerationStepIndex(3)
+            const imageLoaded =
+              generatedImageObjectUrlRef.current !== null || (await loadJobImage(jobId, activeToken))
+            if (imageLoaded) {
+              setGenerationStepIndex(4)
+            }
+            const loaded = await loadJobModel(jobId, activeToken)
+            if (loaded) {
+              setGenerationStepIndex(5)
+            }
             setGenerating(false)
           } else if (nextStatus.status === 'failed') {
             stopPoll()
@@ -196,7 +379,7 @@ export default function App() {
         }
       }, 3000)
     },
-    [clearSession, loadJobModel, refreshJobs, stopPoll],
+    [clearSession, loadJobImage, loadJobModel, refreshJobs, stopPoll],
   )
 
   useEffect(() => {
@@ -225,9 +408,35 @@ export default function App() {
     return () => {
       stopPoll()
       revokeModelPreviews()
-      revokeViewerUrl()
+      revokeViewerUrl(viewerObjectUrlRef)
+      revokeViewerUrl(fullViewerObjectUrlRef)
+      revokeViewerUrl(generatedImageObjectUrlRef)
     }
   }, [revokeModelPreviews, revokeViewerUrl, stopPoll])
+
+  useEffect(() => {
+    const latestImageJob = jobs.find((job) => job.has_image)
+    if (!token || !latestImageJob || generatedImageUrl) return
+    void loadJobImage(latestImageJob.job_id, token)
+  }, [generatedImageUrl, jobs, loadJobImage, token])
+
+  useEffect(() => {
+    const activeJob = activeGenerationJobId
+      ? jobs.find((job) => job.job_id === activeGenerationJobId)
+      : null
+
+    if (!activeJob || modelLoaded) return
+
+    if (activeJob.status === 'queued') {
+      setGenerationStepIndex(0)
+    } else if (activeJob.status === 'sdxl_running') {
+      setGenerationStepIndex(1)
+    } else if (activeJob.status === 'converting') {
+      setGenerationStepIndex(2)
+    } else if (activeJob.status === 'done') {
+      setGenerationStepIndex(generatedImageUrl ? 4 : 3)
+    }
+  }, [activeGenerationJobId, generatedImageUrl, jobs, modelLoaded])
 
   const handleAuthSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -259,6 +468,21 @@ export default function App() {
     }
   }
 
+
+  const handleChangePassword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!token || passwordLoading) return
+    setPasswordLoading(true)
+    try {
+      await api.changePassword(token, passwordForm)
+      setPasswordForm({ current_password: '', new_password: '' })
+      setStatus('Password updated')
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Password update failed')
+    } finally {
+      setPasswordLoading(false)
+    }
+  }
   const handleLogout = async () => {
     const activeToken = token
     if (activeToken) {
@@ -277,10 +501,17 @@ export default function App() {
 
     stopPoll()
     setGenerating(true)
+    setModelLoaded(false)
+    setGenerationStepIndex(0)
+    viewerRef.current?.clearModel()
+    revokeViewerUrl(viewerObjectUrlRef)
     setStatus('Sending')
 
     try {
       const response = await api.generate(text, token, qualityPreset)
+      setActiveGenerationJobId(response.job_id)
+      setGeneratedImageUrl(null)
+      revokeViewerUrl(generatedImageObjectUrlRef)
       setStatus(`Queued (${QUALITY_LABELS[response.quality_preset]})`)
       await refreshJobs(token)
       startPolling(response.job_id, token)
@@ -293,9 +524,14 @@ export default function App() {
   const handleLoadLatest = async () => {
     if (!token) return
     setStatus('Loading latest model')
+    setGenerationStepIndex(4)
     try {
       const blob = await api.latestGlbBlob(token)
-      await loadModelBlob(blob, 'Loaded latest model')
+      const loaded = await loadModelBlob(blob, 'Loaded latest model')
+      if (loaded) {
+        setModelLoaded(true)
+        setGenerationStepIndex(5)
+      }
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'No model ready')
     }
@@ -316,6 +552,60 @@ export default function App() {
     }
   }
 
+
+  const refreshTrainingAdmin = useCallback(
+    async (activeToken = token) => {
+      if (!activeToken || user?.user_id !== 'admin') return
+      setTrainingLoading(true)
+      try {
+        const [nextJobs, nextExamples, nextConfig] = await Promise.all([
+          api.adminJobs(activeToken),
+          api.trainingExamples(activeToken),
+          api.trainingConfig(activeToken),
+        ])
+        setAdminJobs(nextJobs)
+        setTrainingExamples(nextExamples)
+        setTrainingConfig(nextConfig)
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : 'Training admin refresh failed')
+      } finally {
+        setTrainingLoading(false)
+      }
+    },
+    [token, user?.user_id],
+  )
+
+  const markTrainingExample = async (job: JobSummary, failureLabel: TrainingFailureLabel) => {
+    if (!token) return
+    try {
+      await api.createTrainingExample(token, {
+        job_id: job.job_id,
+        failure_label: failureLabel,
+        include_in_sdxl_lora: failureLabel === 'bad_image' || failureLabel === 'good_reference',
+        include_in_hunyuan: failureLabel !== 'bad_image',
+        review_status: 'candidate',
+      })
+      await refreshTrainingAdmin(token)
+      setStatus('Training example saved')
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Training example failed')
+    }
+  }
+
+  const handleTrainingExport = async () => {
+    if (!token) return
+    try {
+      const blob = await api.adminTrainingExportBlob(token)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'training-examples.csv'
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Training export failed')
+    }
+  }
   const handleAdminExport = async () => {
     if (!token) return
     try {
@@ -410,185 +700,383 @@ export default function App() {
             </button>
           </p>
         </section>
-        <aside className="auth-visual" aria-hidden="true" />
+        <aside className="auth-visual" aria-label="Prompt to 3D product preview">
+          <div className="auth-visual-art" aria-hidden="true" />
+          <div className={`auth-visual-copy ${isSignup ? 'signup-visual-copy' : 'login-visual-copy'}`}>
+            <img className="auth-visual-mark" src="/icon.png" alt="" aria-hidden="true" />
+            {isSignup ? (
+              <>
+                <h2>
+                  Transform Ideas
+                  <br />
+                  Into 3D Reality
+                </h2>
+                <p>Generate production-ready 3D models from simple text prompts in minutes.</p>
+              </>
+            ) : (
+              <>
+                <h2>
+                  Create 3D Assets
+                  <br />
+                  at the Speed of Thought
+                </h2>
+                <p>Describe your vision and watch it become a fully explorable 3D model.</p>
+              </>
+            )}
+          </div>
+        </aside>
       </div>
     )
   }
 
+  const latestGlbJob = jobs.find((job) => job.status === 'done' && job.has_glb)
+  const visibleJobs = jobs.slice(0, visibleModelCount)
+  const modelPlaceholders = Math.max(0, 6 - visibleJobs.length)
+  const selectedJob = jobs.find((job) => job.job_id === selectedJobId)
+  const isNavActive = (view: AppView) => activeView === view || (activeView === 'viewer' && view === 'models')
+
   return (
-    <div className="studio-root">
-      <header className="studio-nav glass-card">
-        <div className="brand-lockup compact">
-          <div className="brand-mark">P3</div>
-          <div>
-            <p className="eyebrow">Frosted Studio</p>
-            <strong>Prompt to 3D</strong>
+    <div className={`studio-root ${activeView === 'create' ? 'generation-studio-root' : ''} ${activeView === 'models' ? 'models-studio-root' : ''} ${activeView === 'viewer' ? 'full-model-studio-root' : ''}`}>
+      {activeView === 'profile' && (
+        <header className="studio-nav glass-card">
+          <div className="brand-lockup compact">
+            <div className="brand-mark">P3</div>
+            <div>
+              <p className="eyebrow">Frosted Studio</p>
+              <strong>Prompt to 3D</strong>
+            </div>
           </div>
-        </div>
 
-        <nav className="view-tabs">
-          {(['create', 'models', 'profile'] as AppView[]).map((view) => (
-            <button
-              className={activeView === view ? 'active' : ''}
-              key={view}
-              onClick={() => setActiveView(view)}
-              type="button"
-            >
-              {view === 'create' ? 'Create' : view === 'models' ? 'My Models' : 'Profile'}
-            </button>
-          ))}
-        </nav>
-
-        <button className="profile-pill" onClick={() => setActiveView('profile')} type="button">
-          <span>{user.display_name.slice(0, 1).toUpperCase()}</span>
-          {user.display_name}
-        </button>
-      </header>
-
-      {activeView === 'create' && (
-        <main className="studio-grid">
-          <section className="glass-card viewer-card">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">3D viewport</p>
-                <h2>{modelLoaded ? 'Interactive preview' : 'No model loaded'}</h2>
-              </div>
-              <span className="status-chip">{rotationLabel}</span>
-            </div>
-            <div className="viewer-shell">
-              {!modelLoaded && (
-                <div className="empty-viewer">
-                  <span />
-                  <p>Generate or load a model to inspect it here.</p>
-                </div>
-              )}
-              <ThreeViewer
-                ref={viewerRef}
-                onStatusChange={(message) => setStatus(message)}
-                onRotationChange={(message) => setRotationLabel(message)}
-                onModelLoaded={() => setModelLoaded(true)}
-              />
-            </div>
-            <div className="viewer-footer">
-              <span>{status}</span>
-              <button onClick={handleLoadLatest} type="button">
-                Load latest
-              </button>
-            </div>
-          </section>
-
-          <aside className="glass-card composer-card">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">Scene prompt</p>
-                <h2>Describe the model</h2>
-              </div>
-              <span className="status-chip">{generating ? 'Busy' : 'Ready'}</span>
-            </div>
-            <textarea
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-              onKeyDown={(event) => {
-                if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') handleGenerate()
-              }}
-              placeholder="A translucent emerald glass humanoid figure, soft studio lighting, centered product render..."
-            />
-            <div className="quality-picker" aria-label="Generation quality">
-              {(['fast', 'balanced', 'quality'] as QualityPreset[]).map((preset) => (
-                <button
-                  className={qualityPreset === preset ? 'active' : ''}
-                  key={preset}
-                  onClick={() => setQualityPreset(preset)}
-                  type="button"
-                >
-                  {QUALITY_LABELS[preset]}
-                </button>
-              ))}
-            </div>
-            <div className="composer-actions">
+          <nav className="view-tabs">
+            {(['create', 'models', 'profile'] as AppView[]).map((view) => (
               <button
-                className="primary-action"
-                disabled={generating || !prompt.trim()}
-                onClick={handleGenerate}
+                className={isNavActive(view) ? 'active' : ''}
+                key={view}
+                onClick={() => setActiveView(view)}
                 type="button"
               >
-                {generating ? 'Generating...' : 'Generate 3D'}
+                {view === 'create' ? 'Create' : view === 'models' ? 'My Models' : 'Profile'}
               </button>
-              <button className="secondary-action" onClick={() => refreshJobs()} type="button">
-                Refresh history
-              </button>
-            </div>
-            <div className="mini-history">
-              <p className="eyebrow">Recent models</p>
-              {jobs.slice(0, 3).map((job) => (
-                <button key={job.job_id} onClick={() => setActiveView('models')} type="button">
-                  <span>{STATUS_LABELS[job.status]}</span>
-                  {job.prompt}
-                </button>
-              ))}
-              {!jobs.length && <p className="muted">Your generated models will appear here.</p>}
-            </div>
-          </aside>
-        </main>
+            ))}
+          </nav>
+
+          <button className="profile-pill" onClick={() => setActiveView('profile')} type="button">
+            <span>{user.display_name.slice(0, 1).toUpperCase()}</span>
+            {user.display_name}
+          </button>
+        </header>
       )}
 
       {activeView === 'models' && (
-        <main className="glass-card models-panel">
-          <div className="panel-heading">
-            <div>
-              <p className="eyebrow">Private gallery</p>
-              <h2>My generated 3D models</h2>
-            </div>
-            <button className="secondary-action" onClick={() => refreshJobs()} type="button">
-              {jobsLoading ? 'Refreshing...' : 'Refresh'}
+        <main className="models-root">
+          <header className="models-header">
+            <button className="generation-logo" onClick={() => setActiveView('create')} type="button" aria-label="Prompt to 3D home">
+              <img src="/generation-logo.svg" alt="3DMG" />
             </button>
-          </div>
 
-          <div className="model-grid">
-            {jobs.map((job) => (
-              <article className="model-card" key={job.job_id}>
-                <div className="model-thumb">
+            <nav className="generation-tabs models-tabs" aria-label="Studio navigation">
+              {(['create', 'models', 'profile'] as AppView[]).map((view) => (
+                <button
+                  className={isNavActive(view) ? 'active' : ''}
+                  key={view}
+                  onClick={() => setActiveView(view)}
+                  type="button"
+                >
+                  {view === 'create' ? 'Create' : view === 'models' ? 'My Models' : 'Profile'}
+                </button>
+              ))}
+            </nav>
+
+            <button className="generation-profile" onClick={() => setActiveView('profile')} type="button" aria-label={`Open profile for ${user.display_name}`}>
+              <img src="/generation-avatar.png" alt="" aria-hidden="true" />
+            </button>
+          </header>
+
+          <section className="models-hero" aria-label="My generated 3D models">
+            <h1>My generated 3D models</h1>
+            <button
+              className="models-refresh-button"
+              onClick={() => refreshJobs()}
+              type="button"
+              aria-label={jobsLoading ? 'Refreshing models' : 'Refresh models'}
+              title="Refresh"
+            >
+              <RefreshIcon />
+            </button>
+          </section>
+
+          <section className="models-gallery" aria-label="Generated model gallery">
+            {visibleJobs.map((job) => (
+              <article className="models-gallery-card" key={job.job_id}>
+                <div className="models-card-preview">
                   {modelUrls[job.job_id] ? (
                     <ModelPreview url={modelUrls[job.job_id]} />
                   ) : (
                     <span>{job.status === 'done' ? 'Model ready' : STATUS_LABELS[job.status]}</span>
                   )}
                 </div>
-                <div className="model-card-body">
-                  <div className="model-card-top">
-                    <span className={`status-chip status-${job.status}`}>
-                      {STATUS_LABELS[job.status]}
-                    </span>
-                    <span className="status-chip">{QUALITY_LABELS[job.quality_preset]}</span>
-                    <time>{new Date(job.created_at).toLocaleString()}</time>
-                  </div>
-                  <p>{job.prompt}</p>
-                  {job.error && <small>{job.error}</small>}
-                  <div className="model-actions">
-                    <button
-                      disabled={!job.has_glb}
-                      onClick={() => openJobInViewer(job.job_id)}
-                      type="button"
-                    >
-                      View in 3D
-                    </button>
-                    <button
-                      disabled={!job.has_glb}
-                      onClick={() => handleDownload(job)}
-                      type="button"
-                    >
-                      Download
-                    </button>
-                  </div>
+                <div className="models-card-actions">
+                  <button
+                    disabled={!job.has_glb}
+                    onClick={() => openJobInViewer(job.job_id)}
+                    type="button"
+                    aria-label={`View ${job.prompt || 'model'} in 3D`}
+                    title="View in 3D"
+                  >
+                    <EyeIcon />
+                  </button>
+                  <button
+                    disabled={!job.has_glb}
+                    onClick={() => handleDownload(job)}
+                    type="button"
+                    aria-label={`Download ${job.prompt || 'model'} GLB`}
+                    title="Download GLB"
+                  >
+                    <ArrowIcon />
+                  </button>
                 </div>
               </article>
             ))}
-          </div>
 
-          {!jobs.length && <p className="muted empty-list">No models yet. Create your first one.</p>}
+            {Array.from({ length: modelPlaceholders }).map((_, index) => (
+              <article className="models-gallery-card is-placeholder" key={`placeholder-${index}`}>
+                <div className="models-card-preview" aria-hidden="true" />
+                <div className="models-card-actions">
+                  <button disabled type="button" aria-label="View model placeholder">
+                    <EyeIcon />
+                  </button>
+                  <button disabled type="button" aria-label="Download model placeholder">
+                    <ArrowIcon />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </section>
+
+          <button
+            className="models-load-more"
+            onClick={() => {
+              if (jobs.length > visibleModelCount) setVisibleModelCount((count) => count + 6)
+              else refreshJobs()
+            }}
+            type="button"
+          >
+            LOAD MORE &gt;
+          </button>
         </main>
       )}
 
+      {activeView === 'viewer' && (
+        <main className="full-model-root">
+          <header className="models-header">
+            <button className="generation-logo" onClick={() => setActiveView('create')} type="button" aria-label="Prompt to 3D home">
+              <img src="/generation-logo.svg" alt="3DMG" />
+            </button>
+
+            <nav className="generation-tabs models-tabs" aria-label="Studio navigation">
+              {(['create', 'models', 'profile'] as AppView[]).map((view) => (
+                <button
+                  className={isNavActive(view) ? 'active' : ''}
+                  key={view}
+                  onClick={() => setActiveView(view)}
+                  type="button"
+                >
+                  {view === 'create' ? 'Create' : view === 'models' ? 'My Models' : 'Profile'}
+                </button>
+              ))}
+            </nav>
+
+            <button className="generation-profile" onClick={() => setActiveView('profile')} type="button" aria-label={`Open profile for ${user.display_name}`}>
+              <img src="/generation-avatar.png" alt="" aria-hidden="true" />
+            </button>
+          </header>
+
+          <h1 className="full-model-title">Genrated Model</h1>
+
+          <section className="full-model-workspace" aria-label={`Generated model viewer. ${status}. ${rotationLabel}`}>
+            <div className={`full-model-main-viewer ${fullModelLoaded ? 'has-model' : ''}`}>
+              <img className="generation-stage-art" src="/generation-stage.png" alt="" aria-hidden="true" />
+              <div className={`generation-viewer-canvas ${fullModelLoaded ? 'is-loaded' : 'is-empty'}`}>
+                <ThreeViewer
+                  ref={fullViewerRef}
+                  onStatusChange={(message) => setStatus(message)}
+                  onRotationChange={(message) => setRotationLabel(message)}
+                  onModelLoaded={() => setFullModelLoaded(true)}
+                />
+              </div>
+              <button
+                className="full-model-download"
+                disabled={!selectedJob?.has_glb}
+                onClick={() => selectedJob && handleDownload(selectedJob)}
+                type="button"
+                aria-label="Download selected GLB"
+                title="Download GLB"
+              >
+                <ArrowIcon />
+              </button>
+            </div>
+
+            <aside className="full-model-side-panel" aria-label="Selected model progress">
+              <div className="full-model-side-preview">
+                {selectedJobId && modelUrls[selectedJobId] ? (
+                  <ModelPreview url={modelUrls[selectedJobId]} />
+                ) : (
+                  <img src="/generation-side-preview.png" alt="" aria-hidden="true" />
+                )}
+                <button
+                  disabled={!selectedJob?.has_glb}
+                  onClick={() => selectedJob && handleDownload(selectedJob)}
+                  type="button"
+                  aria-label="Download selected model"
+                  title="Download GLB"
+                >
+                  <ArrowIcon />
+                </button>
+              </div>
+
+              <ol className="generation-steps full-model-steps">
+                {GENERATION_STEPS.map((step) => (
+                  <li className="generation-step complete" key={step}>
+                    <span aria-hidden="true" />
+                    <p>{step}</p>
+                  </li>
+                ))}
+              </ol>
+            </aside>
+          </section>
+        </main>
+      )}
+
+      {activeView === 'create' && (
+        <main className="generation-root">
+          <header className="generation-header">
+            <button className="generation-logo" onClick={() => setActiveView('create')} type="button" aria-label="Prompt to 3D home">
+              <img src="/generation-logo.svg" alt="Prompt to 3D" />
+            </button>
+
+            <nav className="generation-tabs" aria-label="Studio navigation">
+              {(['create', 'models', 'profile'] as AppView[]).map((view) => (
+                <button
+                  className={isNavActive(view) ? 'active' : ''}
+                  key={view}
+                  onClick={() => setActiveView(view)}
+                  type="button"
+                >
+                  {view === 'create' ? 'Create' : view === 'models' ? 'My Models' : 'Profile'}
+                </button>
+              ))}
+            </nav>
+
+            <button className="generation-profile" onClick={() => setActiveView('profile')} type="button" aria-label={`Open profile for ${user.display_name}`}>
+              <img src="/generation-avatar.png" alt="" aria-hidden="true" />
+            </button>
+          </header>
+
+          <section className="generation-workspace" aria-label={`3D generation workspace. ${status}. ${rotationLabel}`}>
+            <div className={`generation-main-viewer ${modelLoaded ? 'has-model' : ''}`}>
+              <img className="generation-stage-art" src="/generation-stage.png" alt="" aria-hidden="true" />
+              <div className={`generation-viewer-canvas ${modelLoaded ? 'is-loaded' : 'is-empty'}`}>
+                <ThreeViewer
+                  ref={viewerRef}
+                  onStatusChange={(message) => setStatus(message)}
+                  onRotationChange={(message) => setRotationLabel(message)}
+                  onModelLoaded={() => setModelLoaded(true)}
+                />
+              </div>
+              <div className="generation-viewer-actions">
+                <button
+                  className="generation-download-button"
+                  disabled={!latestGlbJob}
+                  onClick={() => latestGlbJob && handleDownload(latestGlbJob)}
+                  type="button"
+                  aria-label="Download GLB"
+                  title="Download GLB"
+                >
+                  <ArrowIcon />
+                </button>
+              </div>
+            </div>
+
+            <aside className="generation-side-panel" aria-label="Generation progress">
+              <div className="generation-side-preview">
+                {generatedImageUrl ? (
+                  <img
+                    className="generation-side-preview-image"
+                    src={generatedImageUrl}
+                    alt={
+                      activeGenerationJobId
+                        ? `Generated SDXL preview for job ${activeGenerationJobId}`
+                        : 'Generated SDXL preview'
+                    }
+                  />
+                ) : (
+                  <img
+                    className="generation-side-preview-placeholder"
+                    src="/generation-side-preview.png"
+                    alt=""
+                    aria-hidden="true"
+                  />
+                )}
+                <button onClick={handleLoadLatest} type="button" aria-label="Load latest model in preview">
+                  <ArrowIcon />
+                </button>
+              </div>
+
+              <ol className="generation-steps">
+                {GENERATION_STEPS.map((step, index) => (
+                  <li
+                    className={`generation-step ${index < generationStepIndex ? 'complete' : ''} ${index === generationStepIndex ? 'active' : ''}`}
+                    key={step}
+                  >
+                    <span aria-hidden="true" />
+                    <p>{step}</p>
+                  </li>
+                ))}
+              </ol>
+            </aside>
+          </section>
+
+          <section className="generation-prompt-box" aria-label="Prompt composer">
+            <textarea
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value)}
+              onKeyDown={(event) => {
+                if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') handleGenerate()
+              }}
+              placeholder="Describe the prompt here"
+              rows={1}
+            />
+            <div className="generation-prompt-actions">
+              <button className="generation-icon-button" onClick={() => setStatus('Reference input selected')} type="button" aria-label="Add reference">
+                <span aria-hidden="true">+</span>
+              </button>
+              <div className="generation-quality" aria-label="Generation quality">
+                {(['fast', 'balanced', 'quality'] as QualityPreset[]).map((preset) => (
+                  <button
+                    className={qualityPreset === preset ? 'active' : ''}
+                    key={preset}
+                    onClick={() => setQualityPreset(preset)}
+                    type="button"
+                  >
+                    {QUALITY_LABELS[preset]}
+                  </button>
+                ))}
+              </div>
+              <button
+                className="generation-send-button"
+                disabled={generating || !prompt.trim()}
+                onClick={handleGenerate}
+                type="button"
+                aria-label="Generate 3D model"
+                title="Send"
+              >
+                <span className="sr-only">{generating ? 'Sending' : 'Send'}</span>
+                <ArrowIcon direction="up" />
+              </button>
+            </div>
+          </section>
+        </main>
+      )}
       {activeView === 'profile' && (
         <main className="profile-grid">
           <section className="glass-card profile-card">
@@ -596,6 +1084,39 @@ export default function App() {
             <p className="eyebrow">Creator profile</p>
             <h2>{user.display_name}</h2>
             <p className="muted">@{user.user_id}</p>
+            <form className="password-change-form" onSubmit={handleChangePassword}>
+              <label>
+                Current password
+                <input
+                  autoComplete="current-password"
+                  type="password"
+                  value={passwordForm.current_password}
+                  onChange={(event) =>
+                    setPasswordForm({ ...passwordForm, current_password: event.target.value })
+                  }
+                  placeholder="Current password"
+                />
+              </label>
+              <label>
+                New password
+                <input
+                  autoComplete="new-password"
+                  type="password"
+                  value={passwordForm.new_password}
+                  onChange={(event) =>
+                    setPasswordForm({ ...passwordForm, new_password: event.target.value })
+                  }
+                  placeholder="12+ chars with mixed types"
+                />
+              </label>
+              <button
+                className="secondary-action"
+                disabled={passwordLoading || !passwordForm.current_password || !passwordForm.new_password}
+                type="submit"
+              >
+                {passwordLoading ? 'Updating...' : 'Change password'}
+              </button>
+            </form>
             {user.user_id === 'admin' && (
               <button className="secondary-action" onClick={handleAdminExport} type="button">
                 Export data sheet
@@ -606,6 +1127,48 @@ export default function App() {
             </button>
           </section>
 
+
+          {user.user_id === 'admin' && (
+            <section className="glass-card training-card">
+              <div className="panel-heading">
+                <div>
+                  <p className="eyebrow">Fine-tuning dataset</p>
+                  <h2>Products / props review</h2>
+                </div>
+                <button className="secondary-action" onClick={() => refreshTrainingAdmin()} type="button">
+                  {trainingLoading ? 'Refreshing...' : 'Refresh'}
+                </button>
+              </div>
+              <div className="training-status-grid">
+                <span>Examples: {trainingExamples.length}</span>
+                <span>SDXL LoRA: {trainingConfig?.sdxl_lora_enabled ? 'Enabled' : 'Disabled'}</span>
+                <span>Hunyuan tuned: {trainingConfig?.hunyuan_finetuned_enabled ? 'Enabled' : 'Disabled'}</span>
+              </div>
+              <div className="training-actions">
+                <button className="secondary-action" onClick={handleTrainingExport} type="button">
+                  Export training CSV
+                </button>
+              </div>
+              <div className="training-review-list">
+                {adminJobs.slice(0, 8).map((job) => (
+                  <article key={job.job_id}>
+                    <div>
+                      <span className={`status-chip status-${job.status}`}>{STATUS_LABELS[job.status]}</span>
+                      <p>{job.prompt}</p>
+                    </div>
+                    <div className="training-label-buttons">
+                      {(['bad_image', 'bad_shape', 'missing_parts', 'preview_failed', 'good_reference'] as TrainingFailureLabel[]).map((label) => (
+                        <button key={label} onClick={() => markTrainingExample(job, label)} type="button">
+                          {TRAINING_LABELS[label]}
+                        </button>
+                      ))}
+                    </div>
+                  </article>
+                ))}
+                {!adminJobs.length && <p className="muted">Refresh to load jobs for review.</p>}
+              </div>
+            </section>
+          )}
           <section className="glass-card stats-card">
             <div>
               <span>{stats.total}</span>

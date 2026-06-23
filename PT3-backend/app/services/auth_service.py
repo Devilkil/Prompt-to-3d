@@ -16,12 +16,17 @@ USER_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 PBKDF2_ITERATIONS = 210_000
 COMMON_PASSWORDS = {
     "admin",
+    "admin123",
     "password",
+    "password1",
     "password123",
     "qwerty123",
     "letmein123",
+    "welcome123",
+    "changeme123",
     "12345678",
     "123456789",
+    "1234567890",
 }
 
 
@@ -54,13 +59,30 @@ def validate_user_id(user_id: str) -> str:
     return value
 
 
-def validate_password(password: str) -> str:
+def validate_password(password: str, user_id: str | None = None, display_name: str | None = None) -> str:
     if len(password) < settings.min_password_chars:
         raise AuthError(422, f"Password must be at least {settings.min_password_chars} characters.")
-    if password.lower() in COMMON_PASSWORDS:
+    normalized = password.lower()
+    if normalized in COMMON_PASSWORDS:
         raise AuthError(422, "Password is too common.")
-    if not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
-        raise AuthError(422, "Password must include at least one letter and one number.")
+    if user_id and user_id.lower() in normalized:
+        raise AuthError(422, "Password must not contain the user ID.")
+    if display_name and display_name.strip() and display_name.lower().strip() in normalized:
+        raise AuthError(422, "Password must not contain the display name.")
+    if re.search(r"(.)\1{3,}", password):
+        raise AuthError(422, "Password must not contain long repeated character runs.")
+
+    checks = [
+        bool(re.search(r"[a-z]", password)),
+        bool(re.search(r"[A-Z]", password)),
+        bool(re.search(r"\d", password)),
+        bool(re.search(r"[^A-Za-z0-9]", password)),
+    ]
+    if sum(checks) < 3:
+        raise AuthError(
+            422,
+            "Password must include at least three of: lowercase, uppercase, number, symbol.",
+        )
     return password
 
 
@@ -96,8 +118,8 @@ def _user_from_row(row) -> User:
 
 def create_user(user_id: str, password: str, display_name: str | None = None) -> User:
     clean_user_id = validate_user_id(user_id)
-    validate_password(password)
     clean_display_name = (display_name or clean_user_id).strip()[:80] or clean_user_id
+    validate_password(password, clean_user_id, clean_display_name)
     salt = os.urandom(16)
     now = database.utc_now_iso()
 
@@ -187,4 +209,26 @@ def revoke_session_hash(token_hash: str) -> None:
     database.execute(
         "UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL",
         (database.utc_now_iso(), token_hash),
+    )
+
+
+def change_password(user_id: str, current_password: str, new_password: str, current_token_hash: str) -> None:
+    authenticate_user(user_id, current_password)
+    validate_password(new_password, user_id)
+    salt = os.urandom(16)
+    database.execute(
+        """
+        UPDATE users
+        SET password_salt = ?, password_hash = ?
+        WHERE user_id = ?
+        """,
+        (_encode(salt), _password_hash(new_password, salt), user_id),
+    )
+    database.execute(
+        """
+        UPDATE sessions
+        SET revoked_at = ?
+        WHERE user_id = ? AND token_hash != ? AND revoked_at IS NULL
+        """,
+        (database.utc_now_iso(), user_id, current_token_hash),
     )

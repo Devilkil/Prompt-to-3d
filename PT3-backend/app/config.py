@@ -16,10 +16,13 @@ class Settings(BaseSettings):
     # SDXL model — HF repo ID (default, downloads on first use) or absolute
     # path to a local diffusers directory (set via SDXL_MODEL_PATH in .env).
     sdxl_model_path: str = "stabilityai/stable-diffusion-xl-base-1.0"
+    sdxl_lora_path: str | None = None
+    sdxl_lora_scale: float = 1.0
 
     # Hunyuan3D shape model. Set HUNYUAN_MODEL_PATH and HUNYUAN_SUBFOLDER
     # together to switch between 2.1 and the old 2.0 fallback.
     hunyuan_model_path: str = "tencent/Hunyuan3D-2.1"
+    hunyuan_finetuned_model_path: str | None = None
     hunyuan_subfolder: str = "hunyuan3d-dit-v2-1"
     hunyuan_repo_path: str | None = None
 
@@ -27,9 +30,9 @@ class Settings(BaseSettings):
     port: int = 8000
     reload: bool = False  # Enable only for local development
     sdxl_timeout_seconds: int = 900
-    session_ttl_hours: int = 168
-    min_password_chars: int = 8
-    auth_rate_limit_attempts: int = 8
+    session_ttl_hours: int = 72
+    min_password_chars: int = 12
+    auth_rate_limit_attempts: int = 5
     auth_rate_limit_window_seconds: int = 900
     admin_user_ids: list[str] = ["admin"]
     allowed_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]

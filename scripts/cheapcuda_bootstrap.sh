@@ -66,7 +66,12 @@ R2_BUCKET_NAME=
 # Models are intentionally not downloaded by this bootstrap.
 # Generation will require these later:
 SDXL_MODEL_PATH=/root/models/sdxl
+# Optional products/props LoRA; leave empty to use base SDXL.
+SDXL_LORA_PATH=
+SDXL_LORA_SCALE=1.0
 HUNYUAN_MODEL_PATH=/root/models/hunyuan3d-2.1
+# Optional fine-tuned checkpoint; leave empty to use base Hunyuan.
+HUNYUAN_FINETUNED_MODEL_PATH=
 HUNYUAN_SUBFOLDER=hunyuan3d-dit-v2-1
 HUNYUAN_REPO_PATH=/root/Hunyuan3D-2.1
 ADMIN_USER_IDS='["admin"]'

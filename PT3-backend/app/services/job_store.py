@@ -171,3 +171,23 @@ def latest_user_job_with_image(user_id: str) -> StoredJob | None:
         if job.has_image:
             return job
     return None
+
+
+def list_queued_jobs() -> list[StoredJob]:
+    rows = database.fetch_all(
+        "SELECT * FROM jobs WHERE status = ? ORDER BY created_at ASC",
+        (JobStatus.QUEUED.value,),
+    )
+    return [_job_from_row(row) for row in rows]
+
+
+def reset_interrupted_jobs() -> int:
+    interrupted = (JobStatus.SDXL_RUNNING.value, JobStatus.CONVERTING.value, JobStatus.MULTIVIEW.value)
+    return database.execute(
+        f"""
+        UPDATE jobs
+        SET status = ?, updated_at = ?
+        WHERE status IN ({','.join('?' for _ in interrupted)})
+        """,
+        (JobStatus.QUEUED.value, database.utc_now_iso(), *interrupted),
+    )

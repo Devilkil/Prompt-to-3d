@@ -1,10 +1,10 @@
 """
 Pipeline orchestrator.
 
-Owns the full job lifecycle: SDXL image generation → Hunyuan3D conversion.
+Owns the full job lifecycle: SDXL image generation -> Hunyuan3D conversion.
 Only one job can run at a time (single GPU constraint).
 
-This module contains no generation logic — it delegates entirely to
+This module contains no generation logic -- it delegates entirely to
 sdxl_runner and hunyuan_client, and updates the job registry at each stage.
 """
 
@@ -24,8 +24,6 @@ class PipelineService:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._busy = False
-
-    # ── public ────────────────────────────────────────────────────────────────
 
     @property
     def is_busy(self) -> bool:
@@ -87,8 +85,6 @@ class PipelineService:
         files = glob.glob(str(settings.images_dir / "*.png"))
         return max(files, key=lambda f: __import__("os").path.getmtime(f)) if files else None
 
-    # ── private ───────────────────────────────────────────────────────────────
-
     def _run_pipeline(
         self,
         job_id: str,
@@ -100,8 +96,8 @@ class PipelineService:
         Full two-step pipeline running in a background worker thread.
 
         Steps:
-            1. SDXL: text → PNG  (~60-120s on a 6GB GPU)
-            2. Hunyuan3D: PNG → GLB  (~30-90s via local hy3dgen)
+            1. SDXL: text -> PNG  (~60-120s on a 6GB GPU)
+            2. Hunyuan3D: PNG -> GLB  (~30-90s via local hy3dgen)
 
         The `finally` block guarantees _busy is always released, even on
         unexpected exceptions, so the pipeline never gets permanently locked.
@@ -109,7 +105,6 @@ class PipelineService:
         try:
             hunyuan_client.unload()
 
-            # ── Step 1: SDXL ──────────────────────────────────────────────────
             registry.update_status(job_id, JobStatus.SDXL_RUNNING)
             job_store.update_status(job_id, JobStatus.SDXL_RUNNING)
             sdxl_runner.run(job_id, prompt, settings.images_dir)
@@ -122,7 +117,6 @@ class PipelineService:
                 None,
             )
 
-            # ── Step 2: Hunyuan3D ─────────────────────────────────────────────
             registry.update_status(job_id, JobStatus.CONVERTING)
             job_store.update_status(job_id, JobStatus.CONVERTING)
             glb_path = settings.models_dir / f"{job_id}.glb"
@@ -145,7 +139,6 @@ class PipelineService:
             job_store.update_status(job_id, JobStatus.FAILED)
 
         except Exception as exc:
-            # Catch-all: unexpected errors should not silently lock the pipeline
             registry.set_error(job_id, f"Unexpected error: {exc}")
             job_store.set_error(job_id, f"Unexpected error: {exc}")
             registry.update_status(job_id, JobStatus.FAILED)
@@ -157,5 +150,4 @@ class PipelineService:
                 self._busy = False
 
 
-# Module-level singleton
 pipeline = PipelineService()

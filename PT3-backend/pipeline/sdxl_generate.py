@@ -95,6 +95,12 @@ def load_pipeline():
     pipe.scheduler = DPMSolverMultistepScheduler.from_config(
         pipe.scheduler.config, use_karras_sigmas=True, algorithm_type="dpmsolver++",
     )
+    lora_path = os.environ.get("SDXL_LORA_PATH", "").strip()
+    if lora_path:
+        lora_scale = float(os.environ.get("SDXL_LORA_SCALE", "1.0"))
+        print(f"[sdxl] loading LoRA from '{lora_path}' scale={lora_scale}")
+        pipe.load_lora_weights(lora_path)
+        pipe.fuse_lora(lora_scale=lora_scale)
 
     if device == "cuda":
         if vram_gb < 12:

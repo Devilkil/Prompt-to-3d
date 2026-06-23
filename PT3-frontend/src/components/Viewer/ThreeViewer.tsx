@@ -117,6 +117,9 @@ const ThreeViewer = forwardRef<ViewerHandle, ThreeViewerProps>(
           return false
         }
       },
+      clearModel() {
+        disposeCurrentModel()
+      },
     }))
 
     // ── scene setup ───────────────────────────────────────────────────────────

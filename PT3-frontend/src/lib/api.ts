@@ -1,5 +1,10 @@
 import {
   ADMIN_EXPORT_URL,
+  ADMIN_JOBS_URL,
+  ADMIN_TRAINING_CONFIG_URL,
+  ADMIN_TRAINING_EXAMPLES_URL,
+  ADMIN_TRAINING_EXPORT_URL,
+  AUTH_CHANGE_PASSWORD_URL,
   AUTH_LOGIN_URL,
   AUTH_LOGOUT_URL,
   AUTH_ME_URL,
@@ -17,9 +22,11 @@ import type {
   JobStatusResponse,
   JobSummary,
   QualityPreset,
+  TrainingConfig,
+  TrainingExample,
+  TrainingFailureLabel,
   User,
 } from '@/types'
-
 export class ApiError extends Error {
   status: number
 
@@ -87,6 +94,17 @@ export function login(body: { user_id: string; password: string }): Promise<Auth
   })
 }
 
+
+export function changePassword(
+  token: string,
+  body: { current_password: string; new_password: string },
+): Promise<{ status: string }> {
+  return requestJson<{ status: string }>(
+    AUTH_CHANGE_PASSWORD_URL,
+    { method: 'POST', body: JSON.stringify(body) },
+    token,
+  )
+}
 export function logout(token: string): Promise<{ status: string }> {
   return requestJson<{ status: string }>(AUTH_LOGOUT_URL, { method: 'POST' }, token)
 }
@@ -129,4 +147,38 @@ export function latestGlbBlob(token: string): Promise<Blob> {
 
 export function adminExportBlob(token: string): Promise<Blob> {
   return fetchBlob(ADMIN_EXPORT_URL, token)
+}
+
+export function adminJobs(token: string): Promise<JobSummary[]> {
+  return requestJson<JobSummary[]>(ADMIN_JOBS_URL, {}, token)
+}
+
+export function trainingConfig(token: string): Promise<TrainingConfig> {
+  return requestJson<TrainingConfig>(ADMIN_TRAINING_CONFIG_URL, {}, token)
+}
+
+export function trainingExamples(token: string): Promise<TrainingExample[]> {
+  return requestJson<TrainingExample[]>(ADMIN_TRAINING_EXAMPLES_URL, {}, token)
+}
+
+export function createTrainingExample(
+  token: string,
+  body: {
+    job_id: string
+    failure_label: TrainingFailureLabel
+    admin_notes?: string
+    include_in_sdxl_lora?: boolean
+    include_in_hunyuan?: boolean
+    review_status?: string
+  },
+): Promise<TrainingExample> {
+  return requestJson<TrainingExample>(
+    ADMIN_TRAINING_EXAMPLES_URL,
+    { method: 'POST', body: JSON.stringify(body) },
+    token,
+  )
+}
+
+export function adminTrainingExportBlob(token: string): Promise<Blob> {
+  return fetchBlob(ADMIN_TRAINING_EXPORT_URL, token)
 }
