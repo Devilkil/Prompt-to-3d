@@ -33,7 +33,7 @@ def parse_args() -> tuple[str, str, str]:
 def build_prompts(user_text: str) -> tuple[str, str]:
     prompt = (
         f"studio product photograph of a single {user_text}, "
-        "front-facing view, seen directly from the front, "
+        "front three-quarter view, camera slightly above object height, "
         "floating isolated in air, no base, no stand, no pedestal, no surface, "
         "centered in frame, pure white background, "
         "professional studio lighting, even diffuse illumination, "
@@ -48,7 +48,7 @@ def build_prompts(user_text: str) -> tuple[str, str]:
         "stand, pedestal, base, platform, display stand, mount, holder, "
         "surface, table, floor, ground, shelf, "
         "shadow underneath, ground shadow, floor reflection, cast shadow, "
-        "side view, angled view, rear view, back view, "
+        "perfect side view, rear view, back view, extreme angle, "
         "cropped, cut off, partial, out of frame, "
         "harsh shadows, dramatic shadows, specular glare, overexposed, "
         "background clutter, props, scene, environment, "

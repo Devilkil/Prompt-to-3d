@@ -119,24 +119,55 @@ class HunyuanClient:
         """Quality presets sized for single-GPU hosted inference."""
         if quality_preset == QualityPreset.FAST:
             return {
-                "num_inference_steps": 20,
+                "num_inference_steps": 24,
                 "guidance_scale": 4.5,
                 "octree_resolution": 256,
                 "num_chunks": 6000,
             }
         if quality_preset == QualityPreset.QUALITY:
             return {
-                "num_inference_steps": 40,
-                "guidance_scale": 5.5,
-                "octree_resolution": 384 if self._vram_gb >= 20 else 256,
-                "num_chunks": 10000 if self._vram_gb >= 20 else 8000,
+                "num_inference_steps": 56,
+                "guidance_scale": 6.0,
+                "octree_resolution": 512 if self._vram_gb >= 22 else 384,
+                "num_chunks": 14000 if self._vram_gb >= 22 else 10000,
             }
         return {
-            "num_inference_steps": 30,
-            "guidance_scale": 5.0,
+            "num_inference_steps": 40,
+            "guidance_scale": 5.5,
             "octree_resolution": 384 if self._vram_gb >= 20 else 256,
-            "num_chunks": 8000,
+            "num_chunks": 10000 if self._vram_gb >= 20 else 8000,
         }
+
+    def _prepare_image_for_shape(self, image):
+        """
+        Give Hunyuan a clean single-object input.
+
+        SDXL images can contain too much empty border or a faint white background.
+        Cropping to the alpha mask, adding controlled padding, and resizing back to
+        a square canvas helps the shape model focus on object silhouette and depth.
+        """
+        from PIL import Image
+
+        image = image.convert("RGBA")
+        image = self._rembg(image).convert("RGBA")
+
+        alpha = image.getchannel("A")
+        bbox = alpha.getbbox()
+        if bbox is None:
+            return image
+
+        cropped = image.crop(bbox)
+        max_side = max(cropped.size)
+        padding = max(32, int(max_side * 0.18))
+        canvas_size = max_side + padding * 2
+        canvas = Image.new("RGBA", (canvas_size, canvas_size), (255, 255, 255, 0))
+        canvas.alpha_composite(
+            cropped,
+            ((canvas_size - cropped.width) // 2, (canvas_size - cropped.height) // 2),
+        )
+
+        resampling = getattr(Image, "Resampling", Image).LANCZOS
+        return canvas.resize((1024, 1024), resampling)
 
     def convert(
         self,
@@ -165,7 +196,7 @@ class HunyuanClient:
 
         try:
             image = Image.open(str(image_path)).convert("RGBA")
-            image = self._rembg(image)
+            image = self._prepare_image_for_shape(image)
 
             t0 = time.time()
             meshes = self._pipeline(image=image, **preset_settings)
