@@ -1,10 +1,13 @@
+import base64
 import tempfile
 import time
 import unittest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.config import settings
 from app.core import database
@@ -165,6 +168,50 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(job.quality_preset, QualityPreset.QUALITY)
 
             # Let the patched background thread release the busy lock.
+            for _ in range(20):
+                if client.get("/health").json()["busy"] is False:
+                    break
+                time.sleep(0.05)
+
+    def test_generate_from_image_requires_auth_and_skips_sdxl(self) -> None:
+        image_buffer = BytesIO()
+        Image.new("RGBA", (2, 2), (255, 0, 0, 255)).save(image_buffer, format="PNG")
+        tiny_png = image_buffer.getvalue()
+        with self._client() as client:
+            token = self._register(client)
+            missing = client.post(
+                "/generate/image",
+                json={
+                    "prompt": "uploaded chair",
+                    "quality_preset": "balanced",
+                    "content_type": "image/png",
+                    "image_base64": base64.b64encode(tiny_png).decode("ascii"),
+                },
+            )
+            with (
+                patch("app.services.pipeline.sdxl_runner.run", return_value=None) as sdxl_run,
+                patch("app.services.pipeline.hunyuan_client.convert", return_value=None),
+            ):
+                response = client.post(
+                    "/generate/image",
+                    json={
+                        "prompt": "uploaded chair",
+                        "quality_preset": "balanced",
+                        "content_type": "image/png",
+                        "image_base64": base64.b64encode(tiny_png).decode("ascii"),
+                    },
+                    headers=self._auth(token),
+                )
+
+            self.assertEqual(missing.status_code, 401)
+            self.assertEqual(response.status_code, 202, response.text)
+            sdxl_run.assert_not_called()
+            job_id = response.json()["job_id"]
+            job = job_store.get_user_job(job_id, "athar")
+            self.assertIsNotNone(job)
+            self.assertEqual(job.prompt, "uploaded chair")
+            self.assertTrue(Path(job.image_path).exists())
+
             for _ in range(20):
                 if client.get("/health").json()["busy"] is False:
                     break

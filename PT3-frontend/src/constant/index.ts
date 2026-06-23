@@ -11,6 +11,7 @@ export const ADMIN_TRAINING_CONFIG_URL = `${API_BASE}/admin/training/config`
 export const ADMIN_TRAINING_EXAMPLES_URL = `${API_BASE}/admin/training/examples`
 export const ADMIN_TRAINING_EXPORT_URL = `${API_BASE}/admin/training/examples.csv`
 export const GENERATE_URL     = `${API_BASE}/generate`
+export const GENERATE_IMAGE_URL = `${API_BASE}/generate/image`
 export const JOBS_URL         = `${API_BASE}/jobs`
 export const JOB_STATUS_URL   = `${API_BASE}/status`      // GET /status/{job_id}
 export const GLB_BY_ID_URL    = `${API_BASE}/glb`         // GET /glb/{job_id}.glb

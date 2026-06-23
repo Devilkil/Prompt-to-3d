@@ -9,6 +9,7 @@ import {
   AUTH_LOGOUT_URL,
   AUTH_ME_URL,
   AUTH_REGISTER_URL,
+  GENERATE_IMAGE_URL,
   GENERATE_URL,
   GLB_BY_ID_URL,
   IMAGE_BY_ID_URL,
@@ -123,6 +124,35 @@ export function generate(
     { method: 'POST', body: JSON.stringify({ prompt, quality_preset }) },
     token,
   )
+}
+
+export function generateFromImage(
+  image: File,
+  prompt: string,
+  token: string,
+  quality_preset: QualityPreset = 'balanced',
+): Promise<GenerateResponse> {
+  return image.arrayBuffer().then((buffer) => {
+    const bytes = new Uint8Array(buffer)
+    const chunks: string[] = []
+    const chunkSize = 0x8000
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + chunkSize)))
+    }
+    return requestJson<GenerateResponse>(
+      GENERATE_IMAGE_URL,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          image_base64: btoa(chunks.join('')),
+          content_type: image.type || 'image/png',
+          prompt: prompt || 'Uploaded reference image',
+          quality_preset,
+        }),
+      },
+      token,
+    )
+  })
 }
 
 export function jobs(token: string): Promise<JobSummary[]> {

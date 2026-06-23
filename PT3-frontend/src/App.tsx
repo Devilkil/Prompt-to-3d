@@ -127,6 +127,7 @@ function RefreshIcon() {
 export default function App() {
   const viewerRef = useRef<ViewerHandle>(null)
   const fullViewerRef = useRef<ViewerHandle>(null)
+  const imageUploadInputRef = useRef<HTMLInputElement>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const viewerObjectUrlRef = useRef<string | null>(null)
   const fullViewerObjectUrlRef = useRef<string | null>(null)
@@ -548,6 +549,45 @@ export default function App() {
     } catch (error) {
       setGenerating(false)
       setStatus(error instanceof Error ? error.message : 'Generation failed')
+    }
+  }
+
+  const handleImageUpload = async (file: File | undefined) => {
+    if (!file || !token || generating) return
+    if (!file.type.startsWith('image/')) {
+      setStatus('Upload a PNG, JPEG, or WebP image')
+      return
+    }
+
+    stopPoll()
+    setGenerating(true)
+    setModelLoaded(false)
+    setGenerationStepIndex(2)
+    viewerRef.current?.clearModel()
+    revokeViewerUrl(viewerObjectUrlRef)
+    revokeViewerUrl(generatedImageObjectUrlRef)
+
+    const previewUrl = URL.createObjectURL(file)
+    generatedImageObjectUrlRef.current = previewUrl
+    setGeneratedImageUrl(previewUrl)
+    setStatus('Uploading image')
+
+    try {
+      const response = await api.generateFromImage(
+        file,
+        prompt.trim() || file.name.replace(/\.[^.]+$/, '') || 'Uploaded reference image',
+        token,
+        qualityPreset,
+      )
+      setActiveGenerationJobId(response.job_id)
+      setStatus(`Converting uploaded image (${QUALITY_LABELS[response.quality_preset]})`)
+      await refreshJobs(token)
+      startPolling(response.job_id, token)
+    } catch (error) {
+      setGenerating(false)
+      setStatus(error instanceof Error ? error.message : 'Image upload failed')
+    } finally {
+      if (imageUploadInputRef.current) imageUploadInputRef.current.value = ''
     }
   }
 
@@ -1081,7 +1121,22 @@ export default function App() {
               rows={1}
             />
             <div className="generation-prompt-actions">
-              <button className="generation-icon-button" onClick={() => setStatus('Reference input selected')} type="button" aria-label="Add reference">
+              <input
+                ref={imageUploadInputRef}
+                className="sr-only"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(event) => handleImageUpload(event.target.files?.[0])}
+                aria-label="Upload image for 3D generation"
+              />
+              <button
+                className="generation-icon-button"
+                disabled={generating}
+                onClick={() => imageUploadInputRef.current?.click()}
+                type="button"
+                aria-label="Upload image and skip image generation"
+                title="Upload image"
+              >
                 <span aria-hidden="true">+</span>
               </button>
               <div className="generation-quality" aria-label="Generation quality">
