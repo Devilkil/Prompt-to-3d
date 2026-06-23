@@ -1,4 +1,5 @@
-export const API_BASE = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000'
+export const API_BASE =
+  import.meta.env.VITE_API_URL ?? (import.meta.env.PROD ? '/api' : 'http://127.0.0.1:8000')
 
 export const AUTH_REGISTER_URL = `${API_BASE}/auth/register`
 export const AUTH_LOGIN_URL    = `${API_BASE}/auth/login`
