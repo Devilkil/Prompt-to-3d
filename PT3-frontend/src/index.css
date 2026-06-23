@@ -754,12 +754,13 @@ button:disabled {
 }
 
 .generation-viewer-canvas.is-empty {
-  opacity: 1;
-  pointer-events: auto;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .generation-viewer-canvas.is-loaded {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .generation-viewer-actions button,
