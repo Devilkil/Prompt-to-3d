@@ -139,6 +139,8 @@ export default function App() {
   const viewerObjectUrlRef = useRef<string | null>(null)
   const fullViewerObjectUrlRef = useRef<string | null>(null)
   const generatedImageObjectUrlRef = useRef<string | null>(null)
+  const selectedViewerImageObjectUrlRef = useRef<string | null>(null)
+  const autoLoadedCreateJobRef = useRef<string | null>(null)
   const imageUrlsRef = useRef<Record<string, string>>({})
   const imagePreviewRunRef = useRef(0)
 
@@ -170,6 +172,7 @@ export default function App() {
   const [generating, setGenerating] = useState(false)
   const [generationStepIndex, setGenerationStepIndex] = useState(0)
   const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null)
+  const [selectedViewerImageUrl, setSelectedViewerImageUrl] = useState<string | null>(null)
   const [jobs, setJobs] = useState<JobSummary[]>([])
   const [jobsLoading, setJobsLoading] = useState(false)
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({})
@@ -211,15 +214,18 @@ export default function App() {
     revokeImagePreviews()
     revokeViewerUrl(viewerObjectUrlRef)
     revokeViewerUrl(fullViewerObjectUrlRef)
+    revokeViewerUrl(selectedViewerImageObjectUrlRef)
     localStorage.removeItem(TOKEN_KEY)
     setToken(null)
     setUser(null)
     setJobs([])
     setActiveGenerationJobId(null)
     setGeneratedImageUrl(null)
+    setSelectedViewerImageUrl(null)
     setPrompt('')
     setStatus('Ready')
     setModelLoaded(false)
+    autoLoadedCreateJobRef.current = null
     setGenerationStepIndex(0)
     revokeViewerUrl(generatedImageObjectUrlRef)
     setActiveView('create')
@@ -342,6 +348,8 @@ export default function App() {
 
   const openJobInViewer = async (jobId: string) => {
     setSelectedJobId(jobId)
+    setSelectedViewerImageUrl(null)
+    revokeViewerUrl(selectedViewerImageObjectUrlRef)
     setFullModelLoaded(false)
     setStatus('Loading model')
     setActiveView('viewer')
@@ -354,6 +362,22 @@ export default function App() {
     const loadSelectedModel = async () => {
       setStatus('Loading model')
       try {
+        const selectedJob = jobs.find((job) => job.job_id === selectedJobId)
+
+        if (selectedJob?.has_image) {
+          try {
+            const imageBlob = await api.imageBlob(selectedJobId, token)
+            if (!cancelled) {
+              const imageUrl = URL.createObjectURL(imageBlob)
+              revokeViewerUrl(selectedViewerImageObjectUrlRef)
+              selectedViewerImageObjectUrlRef.current = imageUrl
+              setSelectedViewerImageUrl(imageUrl)
+            }
+          } catch {
+            // Keep loading the GLB even if the SDXL preview is unavailable.
+          }
+        }
+
         const blob = await api.glbBlob(selectedJobId, token)
         if (cancelled) return
         setFullModelLoaded(false)
@@ -374,7 +398,7 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [activeView, loadModelBlob, selectedJobId, token])
+  }, [activeView, jobs, loadModelBlob, revokeViewerUrl, selectedJobId, token])
 
   const startPolling = useCallback(
     (jobId: string, activeToken: string) => {
@@ -460,8 +484,44 @@ export default function App() {
       revokeViewerUrl(viewerObjectUrlRef)
       revokeViewerUrl(fullViewerObjectUrlRef)
       revokeViewerUrl(generatedImageObjectUrlRef)
+      revokeViewerUrl(selectedViewerImageObjectUrlRef)
     }
   }, [revokeImagePreviews, revokeViewerUrl, stopPoll])
+
+  useEffect(() => {
+    if (activeView !== 'create' || !token || generating || modelLoaded) return
+
+    const latestReadyJob = jobs.find((job) => job.status === 'done' && job.has_glb)
+    if (!latestReadyJob || autoLoadedCreateJobRef.current === latestReadyJob.job_id) return
+
+    let cancelled = false
+    const jobId = latestReadyJob.job_id
+    autoLoadedCreateJobRef.current = jobId
+
+    const loadLatestIntoCreate = async () => {
+      setActiveGenerationJobId(jobId)
+      setGenerationStepIndex(3)
+
+      if (latestReadyJob.has_image) {
+        await loadJobImage(jobId, token)
+        if (!cancelled) setGenerationStepIndex(4)
+      }
+
+      if (cancelled) return
+      const loaded = await loadJobModel(jobId, token)
+      if (!cancelled && loaded) {
+        setGenerationStepIndex(5)
+      } else if (!loaded) {
+        autoLoadedCreateJobRef.current = null
+      }
+    }
+
+    void loadLatestIntoCreate()
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeView, generating, jobs, loadJobImage, loadJobModel, modelLoaded, token])
 
   useEffect(() => {
     const latestImageJob = jobs.find((job) => job.has_image)
@@ -557,6 +617,7 @@ export default function App() {
     stopPoll()
     setGenerating(true)
     setModelLoaded(false)
+    autoLoadedCreateJobRef.current = null
     setGenerationStepIndex(0)
     viewerRef.current?.clearModel()
     revokeViewerUrl(viewerObjectUrlRef)
@@ -586,6 +647,7 @@ export default function App() {
     stopPoll()
     setGenerating(true)
     setModelLoaded(false)
+    autoLoadedCreateJobRef.current = null
     setGenerationStepIndex(2)
     viewerRef.current?.clearModel()
     revokeViewerUrl(viewerObjectUrlRef)
@@ -620,7 +682,14 @@ export default function App() {
     setStatus('Loading latest model')
     setGenerationStepIndex(4)
     try {
-      const blob = await api.latestGlbBlob(token)
+      const latestReadyJob = jobs.find((job) => job.status === 'done' && job.has_glb)
+      if (latestReadyJob) {
+        setActiveGenerationJobId(latestReadyJob.job_id)
+        if (latestReadyJob.has_image) await loadJobImage(latestReadyJob.job_id, token)
+      }
+      const blob = latestReadyJob
+        ? await api.glbBlob(latestReadyJob.job_id, token)
+        : await api.latestGlbBlob(token)
       const loaded = await loadModelBlob(blob, 'Loaded latest model')
       if (loaded) {
         setModelLoaded(true)
@@ -1017,10 +1086,19 @@ export default function App() {
 
             <aside className="full-model-side-panel" aria-label="Selected model progress">
               <div className="full-model-side-preview">
-                {selectedJobId && imageUrls[selectedJobId] ? (
-                  <img src={imageUrls[selectedJobId]} alt={selectedJob?.prompt || 'Generated model image'} />
+                {selectedViewerImageUrl || (selectedJobId && imageUrls[selectedJobId]) ? (
+                  <img
+                    className="full-model-side-image"
+                    src={selectedViewerImageUrl || (selectedJobId ? imageUrls[selectedJobId] : '')}
+                    alt={selectedJob?.prompt || 'Generated SDXL preview'}
+                  />
                 ) : (
-                  <img src="/generation-side-preview.png" alt="" aria-hidden="true" />
+                  <img
+                    className="full-model-side-placeholder"
+                    src="/generation-side-preview.png"
+                    alt=""
+                    aria-hidden="true"
+                  />
                 )}
                 <button
                   disabled={!selectedJob?.has_glb}

@@ -753,7 +753,7 @@ button:disabled {
 }
 
 .generation-main-viewer.has-model .generation-stage-art {
-  opacity: 0.14;
+  opacity: 0;
 }
 
 .generation-viewer-canvas {
@@ -1397,7 +1397,7 @@ button:disabled {
 }
 
 .full-model-main-viewer.has-model .generation-stage-art {
-  opacity: 0.14;
+  opacity: 0;
 }
 
 .full-model-download {
@@ -1440,6 +1440,14 @@ button:disabled {
   margin-left: -10.53%;
   margin-top: -18.65%;
   object-fit: cover;
+}
+
+.full-model-side-preview > img.full-model-side-image {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  object-fit: cover;
+  object-position: center;
 }
 
 .full-model-side-preview .model-preview-canvas,
