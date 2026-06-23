@@ -21,6 +21,13 @@ import type {
 } from '@/types'
 
 const TOKEN_KEY = 'pt3_access_token'
+const AUTH_DISABLED = import.meta.env.VITE_AUTH_DISABLED === 'true'
+const DEV_TOKEN = 'dev-auth-disabled'
+const DEV_USER: User = {
+  user_id: 'dev',
+  display_name: 'Dev User',
+  created_at: '2026-01-01T00:00:00+00:00',
+}
 
 const ThreeViewer = lazy(() => import('@/components/Viewer/ThreeViewer'))
 
@@ -136,8 +143,10 @@ export default function App() {
   const imagePreviewRunRef = useRef(0)
 
   const [booting, setBooting] = useState(true)
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY))
-  const [user, setUser] = useState<User | null>(null)
+  const [token, setToken] = useState<string | null>(() =>
+    AUTH_DISABLED ? DEV_TOKEN : localStorage.getItem(TOKEN_KEY),
+  )
+  const [user, setUser] = useState<User | null>(() => (AUTH_DISABLED ? DEV_USER : null))
   const [authMode, setAuthMode] = useState<AuthMode>('login')
   const [authError, setAuthError] = useState('')
   const [authLoading, setAuthLoading] = useState(false)
@@ -414,6 +423,15 @@ export default function App() {
   )
 
   useEffect(() => {
+    if (AUTH_DISABLED) {
+      setToken(DEV_TOKEN)
+      setUser(DEV_USER)
+      void refreshJobs(DEV_TOKEN).finally(() => {
+        setBooting(false)
+      })
+      return
+    }
+
     const savedToken = localStorage.getItem(TOKEN_KEY)
     if (!savedToken) {
       setBooting(false)
@@ -515,6 +533,12 @@ export default function App() {
     }
   }
   const handleLogout = async () => {
+    if (AUTH_DISABLED) {
+      setActiveView('create')
+      setStatus('Auth disabled for local development')
+      return
+    }
+
     const activeToken = token
     if (activeToken) {
       try {
@@ -801,23 +825,22 @@ export default function App() {
 
   const latestGlbJob = jobs.find((job) => job.status === 'done' && job.has_glb)
   const visibleJobs = jobs.slice(0, visibleModelCount)
-  const modelPlaceholders = Math.max(0, 6 - visibleJobs.length)
+  const hasMoreModels = jobs.length > visibleModelCount
+  const isModelsEmpty = !jobsLoading && visibleJobs.length === 0
+  const modelPlaceholders = jobsLoading ? Math.max(0, 6 - visibleJobs.length) : 0
+  const modelsFooterLabel = hasMoreModels ? 'LOAD MORE >' : jobsLoading ? 'LOADING...' : 'REFRESH'
   const selectedJob = jobs.find((job) => job.job_id === selectedJobId)
   const isNavActive = (view: AppView) => activeView === view || (activeView === 'viewer' && view === 'models')
 
   return (
-    <div className={`studio-root ${activeView === 'create' ? 'generation-studio-root' : ''} ${activeView === 'models' ? 'models-studio-root' : ''} ${activeView === 'viewer' ? 'full-model-studio-root' : ''}`}>
+    <div className={`studio-root ${activeView === 'create' ? 'generation-studio-root' : ''} ${activeView === 'models' ? 'models-studio-root' : ''} ${activeView === 'viewer' ? 'full-model-studio-root' : ''} ${activeView === 'profile' ? 'profile-studio-root' : ''}`}>
       {activeView === 'profile' && (
-        <header className="studio-nav glass-card">
-          <div className="brand-lockup compact">
-            <div className="brand-mark">P3</div>
-            <div>
-              <p className="eyebrow">Frosted Studio</p>
-              <strong>Prompt to 3D</strong>
-            </div>
-          </div>
+        <header className="generation-header profile-header">
+          <button className="generation-logo" onClick={() => setActiveView('create')} type="button" aria-label="Prompt to 3D home">
+            <img src="/generation-logo.svg" alt="3DMG" />
+          </button>
 
-          <nav className="view-tabs">
+          <nav className="generation-tabs profile-tabs" aria-label="Studio navigation">
             {(['create', 'models', 'profile'] as AppView[]).map((view) => (
               <button
                 className={isNavActive(view) ? 'active' : ''}
@@ -830,9 +853,8 @@ export default function App() {
             ))}
           </nav>
 
-          <button className="profile-pill" onClick={() => setActiveView('profile')} type="button">
-            <span>{user.display_name.slice(0, 1).toUpperCase()}</span>
-            {user.display_name}
+          <button className="generation-profile" onClick={() => setActiveView('profile')} type="button" aria-label={`Open profile for ${user.display_name}`}>
+            <img src="/generation-avatar.png" alt="" aria-hidden="true" />
           </button>
         </header>
       )}
@@ -908,31 +930,36 @@ export default function App() {
               </article>
             ))}
 
+            {isModelsEmpty && (
+              <div className="models-empty-state" role="status">
+                <h2>No generated models yet</h2>
+                <p>Finished 3D models will show here with mobile-ready view and download actions.</p>
+                <button onClick={() => refreshJobs()} type="button">
+                  Refresh models
+                </button>
+              </div>
+            )}
+
             {Array.from({ length: modelPlaceholders }).map((_, index) => (
               <article className="models-gallery-card is-placeholder" key={`placeholder-${index}`}>
                 <div className="models-card-preview" aria-hidden="true" />
-                <div className="models-card-actions">
-                  <button disabled type="button" aria-label="View model placeholder">
-                    <EyeIcon />
-                  </button>
-                  <button disabled type="button" aria-label="Download model placeholder">
-                    <ArrowIcon />
-                  </button>
-                </div>
               </article>
             ))}
           </section>
 
-          <button
-            className="models-load-more"
-            onClick={() => {
-              if (jobs.length > visibleModelCount) setVisibleModelCount((count) => count + 6)
-              else refreshJobs()
-            }}
-            type="button"
-          >
-            LOAD MORE &gt;
-          </button>
+          {(jobs.length > 0 || jobsLoading) && (
+            <button
+              className="models-load-more"
+              disabled={jobsLoading}
+              onClick={() => {
+                if (hasMoreModels) setVisibleModelCount((count) => count + 6)
+                else refreshJobs()
+              }}
+              type="button"
+            >
+              {modelsFooterLabel}
+            </button>
+          )}
         </main>
       )}
 
@@ -961,7 +988,7 @@ export default function App() {
             </button>
           </header>
 
-          <h1 className="full-model-title">Genrated Model</h1>
+          <h1 className="full-model-title">Generated Model</h1>
 
           <section className="full-model-workspace" aria-label={`Generated model viewer. ${status}. ${rotationLabel}`}>
             <div className={`full-model-main-viewer ${fullModelLoaded ? 'has-model' : ''}`}>
@@ -1167,64 +1194,96 @@ export default function App() {
         </main>
       )}
       {activeView === 'profile' && (
-        <main className="profile-grid">
-          <section className="glass-card profile-card">
-            <div className="profile-avatar">{user.display_name.slice(0, 1).toUpperCase()}</div>
-            <p className="eyebrow">Creator profile</p>
-            <h2>{user.display_name}</h2>
-            <p className="muted">@{user.user_id}</p>
-            <form className="password-change-form" onSubmit={handleChangePassword}>
-              <label>
-                Current password
-                <input
-                  autoComplete="current-password"
-                  type="password"
-                  value={passwordForm.current_password}
-                  onChange={(event) =>
-                    setPasswordForm({ ...passwordForm, current_password: event.target.value })
-                  }
-                  placeholder="Current password"
-                />
-              </label>
-              <label>
-                New password
-                <input
-                  autoComplete="new-password"
-                  type="password"
-                  value={passwordForm.new_password}
-                  onChange={(event) =>
-                    setPasswordForm({ ...passwordForm, new_password: event.target.value })
-                  }
-                  placeholder="12+ chars with mixed types"
-                />
-              </label>
-              <button
-                className="secondary-action"
-                disabled={passwordLoading || !passwordForm.current_password || !passwordForm.new_password}
-                type="submit"
-              >
-                {passwordLoading ? 'Updating...' : 'Change password'}
-              </button>
-            </form>
-            {user.user_id === 'admin' && (
-              <button className="secondary-action" onClick={handleAdminExport} type="button">
-                Export data sheet
-              </button>
-            )}
-            <button className="secondary-action" onClick={handleLogout} type="button">
-              Log out
+        <main className="profile-root">
+          <section className="profile-hero" aria-label="My profile">
+            <h1>My Profile</h1>
+            <button
+              className="profile-refresh-button"
+              onClick={() => refreshJobs()}
+              type="button"
+              aria-label={jobsLoading ? 'Refreshing profile stats' : 'Refresh profile stats'}
+              title="Refresh"
+            >
+              <RefreshIcon />
             </button>
           </section>
 
+          <section className="profile-grid" aria-label="Profile overview">
+            <article className="profile-card">
+              <img className="profile-avatar" src="/generation-avatar.png" alt="" aria-hidden="true" />
+              <h2>{user.display_name}</h2>
+              <p className="profile-handle">@{user.user_id}</p>
+
+              <form className="password-change-form" onSubmit={handleChangePassword}>
+                <label>
+                  Current password
+                  <input
+                    autoComplete="current-password"
+                    type="password"
+                    value={passwordForm.current_password}
+                    onChange={(event) =>
+                      setPasswordForm({ ...passwordForm, current_password: event.target.value })
+                    }
+                    placeholder="Current password"
+                  />
+                </label>
+                <label>
+                  New password
+                  <input
+                    autoComplete="new-password"
+                    type="password"
+                    value={passwordForm.new_password}
+                    onChange={(event) =>
+                      setPasswordForm({ ...passwordForm, new_password: event.target.value })
+                    }
+                    placeholder="12+ chars with mixed types"
+                  />
+                </label>
+                <button
+                  className="profile-action-button"
+                  disabled={passwordLoading || !passwordForm.current_password || !passwordForm.new_password}
+                  type="submit"
+                >
+                  {passwordLoading ? 'Updating...' : 'Change password'}
+                </button>
+              </form>
+
+              <div className="profile-card-actions">
+                {user.user_id === 'admin' && (
+                  <button className="profile-secondary-button" onClick={handleAdminExport} type="button">
+                    Export data sheet
+                  </button>
+                )}
+                <button className="profile-secondary-button" onClick={handleLogout} type="button">
+                  Log out
+                </button>
+              </div>
+            </article>
+
+            <section className="stats-card" aria-label="Generation statistics">
+              <div>
+                <p>Total generations</p>
+                <span>{stats.total}</span>
+              </div>
+              <div>
+                <p>Completed models</p>
+                <span>{stats.completed}</span>
+              </div>
+              <div>
+                <p>Failed jobs</p>
+                <span>{stats.failed}</span>
+              </div>
+            </section>
+          </section>
 
           {user.user_id === 'admin' && (
-            <section className="glass-card training-card">
+            <section className="training-card profile-admin-card">
               <div className="panel-heading">
                 <div>
                   <p className="eyebrow">Fine-tuning dataset</p>
                   <h2>Products / props review</h2>
                 </div>
-                <button className="secondary-action" onClick={() => refreshTrainingAdmin()} type="button">
+                <button className="profile-secondary-button" onClick={() => refreshTrainingAdmin()} type="button">
                   {trainingLoading ? 'Refreshing...' : 'Refresh'}
                 </button>
               </div>
@@ -1234,7 +1293,7 @@ export default function App() {
                 <span>Hunyuan tuned: {trainingConfig?.hunyuan_finetuned_enabled ? 'Enabled' : 'Disabled'}</span>
               </div>
               <div className="training-actions">
-                <button className="secondary-action" onClick={handleTrainingExport} type="button">
+                <button className="profile-secondary-button" onClick={handleTrainingExport} type="button">
                   Export training CSV
                 </button>
               </div>
@@ -1258,20 +1317,6 @@ export default function App() {
               </div>
             </section>
           )}
-          <section className="glass-card stats-card">
-            <div>
-              <span>{stats.total}</span>
-              <p>Total generations</p>
-            </div>
-            <div>
-              <span>{stats.completed}</span>
-              <p>Completed models</p>
-            </div>
-            <div>
-              <span>{stats.failed}</span>
-              <p>Failed jobs</p>
-            </div>
-          </section>
         </main>
       )}
     </div>
