@@ -261,9 +261,9 @@ export default function App() {
 
   const waitForViewer = useCallback(
     async (targetRef: { current: ViewerHandle | null }) => {
-      for (let attempt = 0; attempt < 20; attempt += 1) {
+      for (let attempt = 0; attempt < 100; attempt += 1) {
         if (targetRef.current) return targetRef.current
-        await new Promise((resolve) => window.setTimeout(resolve, 50))
+        await new Promise((resolve) => window.setTimeout(resolve, 100))
       }
       return null
     },
@@ -278,8 +278,12 @@ export default function App() {
       urlRef: { current: string | null } = viewerObjectUrlRef,
     ) => {
       const viewer = await waitForViewer(targetRef)
+      if (!viewer) {
+        setStatus('3D viewer is still loading. Please try again.')
+        return false
+      }
       const objectUrl = URL.createObjectURL(blob)
-      const loaded = await viewer?.loadGLBFromUrl(objectUrl, successMessage)
+      const loaded = await viewer.loadGLBFromUrl(objectUrl, successMessage)
       if (loaded) {
         revokeViewerUrl(urlRef)
         urlRef.current = objectUrl
