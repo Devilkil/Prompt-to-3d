@@ -4,6 +4,8 @@ transformers>=4.40.0
 accelerate>=0.30.0
 safetensors>=0.4.0
 Pillow>=10.0.0
+datasets>=2.19.0
+peft>=0.10.0
 
 # Hunyuan3D-2 local inference
 # Install from the official repo:

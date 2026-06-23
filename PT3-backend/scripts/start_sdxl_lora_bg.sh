@@ -33,6 +33,7 @@ ACCELERATE_BIN="${ACCELERATE_BIN:-accelerate}"
 
 PRETRAINED_MODEL_NAME_OR_PATH="${PRETRAINED_MODEL_NAME_OR_PATH:-stabilityai/stable-diffusion-xl-base-1.0}"
 PRETRAINED_VAE_MODEL_NAME_OR_PATH="${PRETRAINED_VAE_MODEL_NAME_OR_PATH:-madebyollin/sdxl-vae-fp16-fix}"
+PRETRAINED_MODEL_VARIANT="${PRETRAINED_MODEL_VARIANT:-}"
 DATASET_NAME="${DATASET_NAME:-}"
 TRAIN_DATA_DIR="${TRAIN_DATA_DIR:-}"
 IMAGE_COLUMN="${IMAGE_COLUMN:-image}"
@@ -122,6 +123,10 @@ cmd=(
   --output_dir="$OUTPUT_DIR"
   --seed="$SEED"
 )
+
+if [[ -n "$PRETRAINED_MODEL_VARIANT" ]]; then
+  cmd+=(--variant="$PRETRAINED_MODEL_VARIANT")
+fi
 
 if [[ -n "$DATASET_NAME" ]]; then
   cmd+=(--dataset_name="$DATASET_NAME")
