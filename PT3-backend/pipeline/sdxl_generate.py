@@ -83,15 +83,42 @@ def load_pipeline():
     if device == "cuda":
         print(f"[sdxl] GPU: {torch.cuda.get_device_name(0)} ({vram_gb:.1f} GB VRAM)")
 
-    try:
-        vae = AutoencoderKL.from_pretrained(model_source, subfolder="vae_1_0", torch_dtype=dtype)
-        print("[sdxl] using improved vae_1_0")
-    except Exception:
-        vae = None
+    vae = None
+    vae_kwargs = {"torch_dtype": dtype}
+    if device == "cuda":
+        vae_kwargs["variant"] = "fp16"
+    for vae_subfolder in ("vae_1_0", "vae"):
+        try:
+            vae = AutoencoderKL.from_pretrained(
+                model_source,
+                subfolder=vae_subfolder,
+                **vae_kwargs,
+            )
+            print(f"[sdxl] using {vae_subfolder}")
+            break
+        except Exception:
+            if "variant" in vae_kwargs:
+                try:
+                    fallback_kwargs = dict(vae_kwargs)
+                    fallback_kwargs.pop("variant", None)
+                    vae = AutoencoderKL.from_pretrained(
+                        model_source,
+                        subfolder=vae_subfolder,
+                        **fallback_kwargs,
+                    )
+                    print(f"[sdxl] using {vae_subfolder} without fp16 variant")
+                    break
+                except Exception:
+                    vae = None
 
-    pipe = StableDiffusionXLPipeline.from_pretrained(
-        model_source, vae=vae, torch_dtype=dtype, use_safetensors=True,
-    )
+    pipeline_kwargs = {"vae": vae, "torch_dtype": dtype, "use_safetensors": True}
+    if device == "cuda":
+        pipeline_kwargs["variant"] = "fp16"
+    try:
+        pipe = StableDiffusionXLPipeline.from_pretrained(model_source, **pipeline_kwargs)
+    except Exception:
+        pipeline_kwargs.pop("variant", None)
+        pipe = StableDiffusionXLPipeline.from_pretrained(model_source, **pipeline_kwargs)
     pipe.scheduler = DPMSolverMultistepScheduler.from_config(
         pipe.scheduler.config, use_karras_sigmas=True, algorithm_type="dpmsolver++",
     )
