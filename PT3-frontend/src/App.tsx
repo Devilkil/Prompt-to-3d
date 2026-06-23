@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -6,7 +8,6 @@ import {
   useState,
   type FormEvent,
 } from 'react'
-import ThreeViewer from '@/components/Viewer/ThreeViewer'
 import * as api from '@/lib/api'
 import type {
   JobStatus,
@@ -20,6 +21,8 @@ import type {
 } from '@/types'
 
 const TOKEN_KEY = 'pt3_access_token'
+
+const ThreeViewer = lazy(() => import('@/components/Viewer/ThreeViewer'))
 
 const STATUS_LABELS: Record<JobStatus, string> = {
   queued: 'Queued',
@@ -129,6 +132,7 @@ export default function App() {
   const fullViewerObjectUrlRef = useRef<string | null>(null)
   const generatedImageObjectUrlRef = useRef<string | null>(null)
   const imageUrlsRef = useRef<Record<string, string>>({})
+  const imagePreviewRunRef = useRef(0)
 
   const [booting, setBooting] = useState(true)
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY))
@@ -193,6 +197,7 @@ export default function App() {
 
   const clearSession = useCallback(() => {
     stopPoll()
+    imagePreviewRunRef.current += 1
     revokeImagePreviews()
     revokeViewerUrl(viewerObjectUrlRef)
     revokeViewerUrl(fullViewerObjectUrlRef)
@@ -217,24 +222,34 @@ export default function App() {
 
       try {
         const nextJobs = await api.jobs(activeToken)
-        const nextImageUrls: Record<string, string> = {}
-
-        await Promise.all(
-          nextJobs.map(async (job) => {
-            if (!job.has_image) return
-            try {
-              const blob = await api.imageBlob(job.job_id, activeToken)
-              nextImageUrls[job.job_id] = URL.createObjectURL(blob)
-            } catch {
-              // A job can report an image that disappears during cleanup; omit its thumbnail.
-            }
-          }),
-        )
-
-        revokeImagePreviews()
-        imageUrlsRef.current = nextImageUrls
-        setImageUrls(nextImageUrls)
+        const previewRunId = imagePreviewRunRef.current + 1
+        imagePreviewRunRef.current = previewRunId
         setJobs(nextJobs)
+
+        void (async () => {
+          const nextImageUrls: Record<string, string> = {}
+
+          await Promise.all(
+            nextJobs.map(async (job) => {
+              if (!job.has_image) return
+              try {
+                const blob = await api.imageBlob(job.job_id, activeToken)
+                nextImageUrls[job.job_id] = URL.createObjectURL(blob)
+              } catch {
+                // A job can report an image that disappears during cleanup; omit its thumbnail.
+              }
+            }),
+          )
+
+          if (imagePreviewRunRef.current !== previewRunId) {
+            Object.values(nextImageUrls).forEach((url) => URL.revokeObjectURL(url))
+            return
+          }
+
+          revokeImagePreviews()
+          imageUrlsRef.current = nextImageUrls
+          setImageUrls(nextImageUrls)
+        })()
       } catch (error) {
         if (error instanceof api.ApiError && error.status === 401) clearSession()
       } finally {
@@ -908,12 +923,14 @@ export default function App() {
             <div className={`full-model-main-viewer ${fullModelLoaded ? 'has-model' : ''}`}>
               <img className="generation-stage-art" src="/generation-stage.png" alt="" aria-hidden="true" />
               <div className={`generation-viewer-canvas ${fullModelLoaded ? 'is-loaded' : 'is-empty'}`}>
-                <ThreeViewer
-                  ref={fullViewerRef}
-                  onStatusChange={(message) => setStatus(message)}
-                  onRotationChange={(message) => setRotationLabel(message)}
-                  onModelLoaded={() => setFullModelLoaded(true)}
-                />
+                <Suspense fallback={<div className="viewer-loader">Loading 3D viewer</div>}>
+                  <ThreeViewer
+                    ref={fullViewerRef}
+                    onStatusChange={(message) => setStatus(message)}
+                    onRotationChange={(message) => setRotationLabel(message)}
+                    onModelLoaded={() => setFullModelLoaded(true)}
+                  />
+                </Suspense>
               </div>
               <button
                 className="full-model-download"
@@ -987,12 +1004,14 @@ export default function App() {
             <div className={`generation-main-viewer ${modelLoaded ? 'has-model' : ''}`}>
               <img className="generation-stage-art" src="/generation-stage.png" alt="" aria-hidden="true" />
               <div className={`generation-viewer-canvas ${modelLoaded ? 'is-loaded' : 'is-empty'}`}>
-                <ThreeViewer
-                  ref={viewerRef}
-                  onStatusChange={(message) => setStatus(message)}
-                  onRotationChange={(message) => setRotationLabel(message)}
-                  onModelLoaded={() => setModelLoaded(true)}
-                />
+                <Suspense fallback={<div className="viewer-loader">Loading 3D viewer</div>}>
+                  <ThreeViewer
+                    ref={viewerRef}
+                    onStatusChange={(message) => setStatus(message)}
+                    onRotationChange={(message) => setRotationLabel(message)}
+                    onModelLoaded={() => setModelLoaded(true)}
+                  />
+                </Suspense>
               </div>
               <div className="generation-viewer-actions">
                 <button

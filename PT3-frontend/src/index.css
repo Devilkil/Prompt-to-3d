@@ -763,6 +763,15 @@ button:disabled {
   pointer-events: auto;
 }
 
+.viewer-loader {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.72);
+  font: 600 14px/1.2 Inter, system-ui, sans-serif;
+}
+
 .generation-viewer-actions button,
 .generation-side-preview button {
   position: absolute;
