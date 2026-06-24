@@ -74,26 +74,31 @@ def slugify(text: str, limit: int = 54) -> str:
     return slug[:limit].strip("-") or "object"
 
 
-def lora_caption(object_text: str) -> str:
+def lora_caption(object_text: str, view: str, no_shadows: bool) -> str:
+    view_text = "straight front view" if view == "front" else "front three-quarter view"
+    shadow_text = "no shadows, no ground plane, no reflection, " if no_shadows else ""
     return (
         "A clean studio product photo of a single "
         f"{object_text}, centered, isolated on a white or light neutral background, "
-        "soft diffused lighting, highly detailed, front three-quarter view, "
-        "clear silhouette, no extra objects, no text, no clutter."
+        f"soft diffused lighting, highly detailed, {view_text}, "
+        f"{shadow_text}clear silhouette, no extra objects, no text, no clutter."
     )
 
 
-def generation_prompts(object_text: str) -> tuple[str, str]:
+def generation_prompts(object_text: str, view: str, no_shadows: bool) -> tuple[str, str]:
+    view_text = "straight front view, symmetrical front angle" if view == "front" else "front three-quarter view"
+    shadow_text = "no shadows, no cast shadow, no contact shadow, no ground plane, no floor reflection, " if no_shadows else ""
     prompt = (
         "A clean studio product photo of a single "
         f"{object_text}, centered, isolated on a white or light neutral background, "
         "soft diffused lighting, highly detailed material texture, "
-        "front three-quarter view, clear silhouette, no extra objects, no text, no clutter."
+        f"{view_text}, {shadow_text}clear silhouette, no extra objects, no text, no clutter."
     )
     negative_prompt = (
         "multiple objects, duplicate, pair, group, cropped, cut off, partial object, "
         "busy background, props, scene, hands, person, text, watermark, logo, "
-        "cartoon, illustration, sketch, blurry, low quality, harsh shadows, floor reflection"
+        "cartoon, illustration, sketch, blurry, low quality, harsh shadows, "
+        "shadow, cast shadow, contact shadow, ground plane, floor, floor reflection, pedestal, stand"
     )
     return prompt, negative_prompt
 
@@ -120,6 +125,8 @@ def main() -> None:
     parser.add_argument("--height", type=int, default=1024)
     parser.add_argument("--width", type=int, default=1024)
     parser.add_argument("--seed", type=int, default=240624)
+    parser.add_argument("--view", choices=["front", "three-quarter"], default="three-quarter")
+    parser.add_argument("--no-shadows", action="store_true")
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
 
@@ -130,7 +137,10 @@ def main() -> None:
 
     prompts = read_prompts(args.prompts_file)[: args.max_images]
     print(f"[dataset] output={output_dir}")
-    print(f"[dataset] prompts={len(prompts)} steps={args.steps} guidance={args.guidance}")
+    print(
+        f"[dataset] prompts={len(prompts)} steps={args.steps} guidance={args.guidance} "
+        f"view={args.view} no_shadows={args.no_shadows}"
+    )
 
     pipe, _ = load_pipeline()
 
@@ -144,7 +154,7 @@ def main() -> None:
             print(f"[dataset] skip existing {file_name}")
             continue
 
-        prompt, negative_prompt = generation_prompts(object_text)
+        prompt, negative_prompt = generation_prompts(object_text, args.view, args.no_shadows)
         generator = torch.Generator(device=device).manual_seed(args.seed + index) if args.seed else None
         started = time.time()
         print(f"[dataset] {index}/{len(prompts)} {object_text!r}")
@@ -163,8 +173,10 @@ def main() -> None:
                 metadata_path,
                 {
                     "file_name": file_name,
-                    "text": lora_caption(object_text),
+                    "text": lora_caption(object_text, args.view, args.no_shadows),
                     "object_prompt": object_text,
+                    "view": args.view,
+                    "no_shadows": args.no_shadows,
                     "steps": args.steps,
                     "guidance": args.guidance,
                     "seed": args.seed + index if args.seed else None,
