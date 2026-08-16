@@ -456,7 +456,7 @@ R2_BUCKET_NAME=
 VITE_API_URL=http://127.0.0.1:8000
 ```
 
-For Vercel, the app can either use `VITE_API_URL` directly or proxy `/api/*` to the GPU backend through `vercel.json`.
+For Vercel, set `VITE_API_URL` in the Vercel dashboard to the public GPU backend URL. Do not hardcode live backend IP addresses, passwords, access keys, or database URLs in Git-tracked files.
 
 ## Local Development
 
@@ -504,7 +504,7 @@ Typical CheapCUDA flow:
 6. Install PyTorch, Diffusers, and Hunyuan3D dependencies.
 7. Configure `.env`.
 8. Start the backend with systemd or another process manager.
-9. Point Vercel frontend to the public backend URL or proxy.
+9. Point the Vercel frontend to the public backend URL through the `VITE_API_URL` environment variable.
 
 Important:
 
@@ -513,6 +513,45 @@ Important:
 - Supabase stores metadata.
 - R2 stores heavy generated files.
 - Model weights should not be committed to GitHub.
+
+## Adding Real Demo Output To This README
+
+It is useful to connect the app to a live CheapCUDA GPU, run a small benchmark, and add sanitized results to the README. Keep this section evidence-based and avoid publishing secrets.
+
+Recommended demo evidence:
+
+- backend health result without exposing private credentials
+- GPU type and VRAM, if safe to disclose
+- number of prompts tested
+- average SDXL image time
+- average Hunyuan3D conversion time
+- total time per model
+- screenshot of the UI with a generated model
+- 3-5 example prompts and final screenshots
+- success/failure summary
+
+Do not include:
+
+- account passwords
+- Supabase connection strings
+- R2 access keys
+- SSH keys
+- private API tokens
+- raw server logs containing environment variables
+
+Example sanitized result format:
+
+```text
+Demo run:
+- GPU: NVIDIA RTX 3090
+- Quality preset: fast
+- Prompts tested: 20
+- Completed: 18
+- Failed: 2
+- Average SDXL time: 35-60 seconds
+- Average Hunyuan3D time: 60-90 seconds
+- Average total time: 1.5-2.5 minutes per model
+```
 
 ## Running Checks
 
@@ -554,7 +593,7 @@ python -m compileall PT3-backend\app PT3-backend\pipeline PT3-backend\scripts
 - Do not commit R2 keys, Supabase passwords, or GPU SSH keys.
 - Keep generated model outputs out of Git.
 - Use strong passwords in production.
-- Keep `AUTH_DISABLED=false` in production.
+- Keep authentication enabled in production.
 - Restrict backend CORS to trusted frontend URLs.
 - Rotate leaked credentials immediately.
 
