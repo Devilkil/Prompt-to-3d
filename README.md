@@ -382,5 +382,5 @@ See a security issue? Do not publish credentials or exploit details in a public 
 No open-source license file is currently included. Add a `LICENSE` file before distributing or reusing this project under a specific license.
 
 ---
-
+ 
 Built as an end-to-end applied AI project: **prompt or image -> concept image -> 3D model -> interactive browser experience**.
