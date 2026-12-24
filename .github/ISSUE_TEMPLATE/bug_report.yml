@@ -1,0 +1,43 @@
+name: Bug report
+description: Something does not work, or a 3D result is clearly wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please remove passwords, tokens and server addresses. Do not report security details here; see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where?
+      options: [Web interface, API or accounts, 3D generation, Installation or deployment, Documentation]
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: For a poor 3D result
+      description: The prompt or image, and the quality preset
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: v2.1.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Ubuntu 22.04, Python 3.10, RTX 3090 24 GB
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error message or log
+      render: text
