@@ -1,0 +1,8 @@
+* text=auto
+*.sh text eol=lf
+*.bat text eol=crlf
+Dockerfile text eol=lf
+*.png binary
+*.gif binary
+*.glb binary
+package-lock.json linguist-generated=true

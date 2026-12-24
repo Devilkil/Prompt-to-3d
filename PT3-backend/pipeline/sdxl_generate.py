@@ -1,9 +1,8 @@
 """
 SDXL image generation script — single high-quality front view.
 
-Generates one 1024×1024 front-facing product image. Zero123++ (the next
-pipeline stage) handles multi-view synthesis from this single image, which
-produces geometrically consistent views far better than SDXL-generated angles.
+Generates one 1024×1024 front-facing product image. The backend then passes that
+single image to Hunyuan3D, which reconstructs the shape.
 
 Called by the backend as a subprocess:
     python sdxl_generate.py <job_id> <output_dir> <prompt words...>

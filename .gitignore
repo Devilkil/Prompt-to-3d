@@ -1,14 +1,13 @@
-# Claude Code internal settings
+# Local tools and editors
 .claude/
+.idea/
 
-# OS
+# Operating system files
 .DS_Store
 Thumbs.db
 
-# Model weights — too large for git
+# Model weights and generated files (never commit these)
 models/
-
-# Backend outputs
 PT3-backend/data/
 PT3-backend/benchmark_runs/
 PT3-backend/output/
@@ -16,23 +15,24 @@ PT3-backend/output/
 # Python
 __pycache__/
 *.pyc
-PT3-backend/venv/
+venv/
+.venv/
 
-# Hunyuan3D-2 source clone (installed editable into venv, not tracked)
+# Local Hunyuan3D checkouts
 hy3dgen-src/
+Hunyuan3D-2/
+Hunyuan3D-2.1/
 
-# Frontend
-PT3-frontend/node_modules/
+# Node
+node_modules/
 PT3-frontend/dist/
 
-# Secrets / environment files (contain IPs, tokens, ports)
+# Secrets
 .env
 .env.local
 .env.cloud
 *.env
 
-# Misc
+# Logs
 logs/
 *.log
-"New Text Document.txt"
-New Text Document.txt

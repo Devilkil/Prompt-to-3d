@@ -1,99 +1,71 @@
-#!/bin/bash
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-# Prompt-to-3D  â€”  One-shot cloud pod setup
+#!/usr/bin/env bash
+# Prompt-to-3D: one-time setup on a fresh Ubuntu GPU server.
 #
-# Usage (run once on a fresh pod):
+#   curl -fsSLO https://raw.githubusercontent.com/Devilkil/Prompt-to-3d/main/scripts/cloud_setup.sh
 #   bash cloud_setup.sh
 #
-# Then configure .env:
-#   cp PT3-backend/.env.example PT3-backend/.env
-#   nano PT3-backend/.env          # set HOST, PORT, ALLOWED_ORIGINS
-#
-# Then start:
-#   bash deploy.sh
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-set -e
+# Installs the backend and Hunyuan3D-2.1 (shape generation). Model weights,
+# about 15 GB, download from Hugging Face on the first generation.
+# Afterwards, edit PT3-backend/.env and run: bash scripts/deploy.sh
+set -euo pipefail
 
-REPO="https://github.com/nikkvijay/Prompt-to-3d.git"
-WORKSPACE="/workspace/Prompt-to-3d"
+REPO_URL="${REPO_URL:-https://github.com/Devilkil/Prompt-to-3d.git}"
+WORKSPACE="${WORKSPACE:-/workspace/Prompt-to-3d}"
+HUNYUAN_DIR="${HUNYUAN_DIR:-/workspace/Hunyuan3D-2.1}"
+PYTHON="${PYTHON:-python3}"
+TORCH_INDEX="${TORCH_INDEX:-https://download.pytorch.org/whl/cu124}"
 
-echo ""
-echo "â•”â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•—"
-echo "â•‘   Prompt-to-3D  Cloud Setup          â•‘"
-echo "â•šâ•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•"
-echo ""
+if command -v "$PYTHON" >/dev/null && ! "$PYTHON" -c 'import sys; sys.exit(not (3, 10) <= sys.version_info[:2] <= (3, 11))'; then
+    echo "Hunyuan3D-2.1 needs Python 3.10 or 3.11, but $PYTHON is $("$PYTHON" --version)." >&2
+    echo "Install one of them and run: PYTHON=python3.10 bash cloud_setup.sh" >&2
+    exit 1
+fi
 
-# â”€â”€ 1. System packages â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-echo "[1/7] Installing system packages â€¦"
+echo "[1/6] Installing system packages"
 apt-get update -q
 apt-get install -y -q git python3-pip python3-venv \
-    libgl1 libglib2.0-0 libgomp1 \
-    curl wget build-essential
+    libgl1 libglib2.0-0 libgomp1 curl build-essential
 
-# â”€â”€ 2. Clone / update repo â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-echo "[2/7] Setting up project repo â€¦"
+echo "[2/6] Getting the project"
 if [ -d "$WORKSPACE/.git" ]; then
-    echo "  repo exists â€” pulling latest â€¦"
-    cd "$WORKSPACE" && git pull origin main
+    git -C "$WORKSPACE" pull --ff-only origin main
 else
-    echo "  cloning from GitHub â€¦"
-    git clone "$REPO" "$WORKSPACE"
-    cd "$WORKSPACE"
+    git clone "$REPO_URL" "$WORKSPACE"
 fi
 
+echo "[3/6] Getting Hunyuan3D-2.1"
+if [ ! -d "$HUNYUAN_DIR/.git" ]; then
+    git clone --depth 1 https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1.git "$HUNYUAN_DIR"
+fi
+
+echo "[4/6] Creating the Python environment"
 cd "$WORKSPACE/PT3-backend"
+"$PYTHON" -m venv venv
+venv/bin/python -m pip install --quiet --upgrade pip wheel setuptools
 
-# â”€â”€ 3. Python venv â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-echo "[3/7] Creating Python venv â€¦"
-python3 -m venv venv
-source venv/bin/activate
+echo "[5/6] Installing PyTorch and dependencies (this takes a while)"
+# The versions Hunyuan3D-2.1 documents as tested. Override TORCH_INDEX for another CUDA version.
+venv/bin/pip install --quiet torch==2.5.1 torchvision==0.20.1 torchaudio==2.5.1 --index-url "$TORCH_INDEX"
+# One command, so pip finds versions that suit the backend, SDXL and Hunyuan3D together.
+venv/bin/pip install --quiet \
+    -r requirements.txt \
+    -r pipeline/requirements.txt \
+    -r "$HUNYUAN_DIR/requirements.txt"
 
-# â”€â”€ 4. PyTorch with CUDA â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-echo "[4/7] Installing PyTorch (CUDA 12.1) â€¦"
-# Use cu121 for RTX 3090 / A100 / H100 compatibility
-pip install --quiet torch==2.5.1 torchvision \
-    --index-url https://download.pytorch.org/whl/cu121
-
-# â”€â”€ 5. Backend + pipeline dependencies â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-echo "[5/7] Installing backend dependencies â€¦"
-pip install --quiet -r requirements.txt
-pip install --quiet -r pipeline/requirements.txt
-pip install --quiet pymeshlab rembg[gpu] xformers
-
-# â”€â”€ 6. Hunyuan3D-2 (hy3dgen) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-echo "[6/7] Installing Hunyuan3D-2 (hy3dgen) â€¦"
-if [ ! -d "/tmp/Hunyuan3D-2" ]; then
-    git clone --depth 1 https://github.com/Tencent/Hunyuan3D-2.git /tmp/Hunyuan3D-2
-fi
-cd /tmp/Hunyuan3D-2
-pip install --quiet -e .
-# Build custom CUDA rasterizer
-if [ -d "hy3dgen/texgen/custom_rasterizer" ]; then
-    cd hy3dgen/texgen/custom_rasterizer
-    python setup.py build_ext --inplace 2>&1 | tail -5 || echo "  rasterizer build failed â€” texture may fall back to CPU"
-    cd /tmp/Hunyuan3D-2
-fi
-cd "$WORKSPACE/PT3-backend"
-
-# â”€â”€ 7. Environment config â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-echo "[7/7] Setting up .env â€¦"
-if [ ! -f ".env" ]; then
+echo "[6/6] Creating .env"
+if [ ! -f .env ]; then
     cp .env.example .env
-    echo ""
-    echo "  âš   Created .env from template."
-    echo "     Edit it now to set your pod IP and ports:"
-    echo "       nano $WORKSPACE/PT3-backend/.env"
-    echo ""
+    cat >> .env <<EOF
+
+# Added by scripts/cloud_setup.sh
+HOST=0.0.0.0
+PORT=8000
+HUNYUAN_REPO_PATH=$HUNYUAN_DIR
+EOF
+    chmod 600 .env
 fi
 
-source venv/bin/activate
-
 echo ""
-echo "â•”â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•—"
-echo "â•‘   Setup complete!                    â•‘"
-echo "â•šâ•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•"
-echo ""
-echo "Next steps:"
-echo "  1. Edit .env:  nano PT3-backend/.env"
-echo "  2. Start:      bash deploy.sh"
-echo ""
+echo "Setup complete. Next:"
+echo "  1. Set ALLOWED_ORIGINS in $WORKSPACE/PT3-backend/.env to your frontend address"
+echo "  2. Start the backend: bash $WORKSPACE/scripts/deploy.sh"

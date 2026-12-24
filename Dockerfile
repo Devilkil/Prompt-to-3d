@@ -1,9 +1,12 @@
-# Cloud GPU image — PyTorch + CUDA included.
+# Cloud GPU image: PyTorch + CUDA + Hunyuan3D-2.0.
 # Build: docker build -t prompt-to-3d .
 # Run:   docker run --gpus all -p 8000:8000 \
 #          -v /your/volume:/workspace \
-#          --env-file PT3-backend/.env.cloud.example \
+#          -e ALLOWED_ORIGINS='["https://your-frontend.example.com"]' \
 #          prompt-to-3d
+#
+# This image installs the Hunyuan3D-2.0 package (hy3dgen), so the model settings
+# below select the 2.0 weights. For Hunyuan3D-2.1 use scripts/cloud_setup.sh.
 FROM pytorch/pytorch:2.3.0-cuda12.1-cudnn8-runtime
 
 WORKDIR /app
@@ -13,7 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git && \
     rm -rf /var/lib/apt/lists/*
 
 # Install Hunyuan3D-2 source (provides the hy3dgen Python package — no API key needed)
-RUN git clone --depth=1 https://github.com/Tencent/Hunyuan3D-2 /opt/hy3dgen-src && \
+RUN git clone --depth=1 https://github.com/Tencent-Hunyuan/Hunyuan3D-2 /opt/hy3dgen-src && \
     pip install --no-cache-dir -e /opt/hy3dgen-src
 
 # Install server + pipeline dependencies
@@ -31,6 +34,10 @@ EXPOSE 8000
 # ── Runtime defaults (override via --env-file or -e flags) ────────────────────
 ENV HOST=0.0.0.0
 ENV PORT=8000
+
+# Must match the package installed above. The app's own default is 2.1.
+ENV HUNYUAN_MODEL_PATH=tencent/Hunyuan3D-2
+ENV HUNYUAN_SUBFOLDER=hunyuan3d-dit-v2-0
 
 # HF Hub cache — point at a mounted volume so models persist across restarts.
 # If unset, defaults to ~/.cache/huggingface inside the container (ephemeral).

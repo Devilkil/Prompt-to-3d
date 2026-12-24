@@ -1,10 +1,11 @@
 """
-Zero123++ multi-view synthesis service.
+Zero123++ multi-view synthesis service (experimental, not connected).
 
-Sits between SDXL and Hunyuan3D in the pipeline. Takes one high-quality
-front-view image from SDXL and generates 6 geometrically consistent orbital
-views. These are passed to Hunyuan3D for vastly better shape reconstruction
-and texture painting — solving the single-view ambiguity problem.
+STATUS: nothing imports this module. The live pipeline sends one image straight
+to Hunyuan3D. It is kept as a starting point for multi-view reconstruction.
+
+Intended position: between SDXL and Hunyuan3D. Takes one front-view image from
+SDXL and generates 6 orbital views, to reduce single-view ambiguity.
 
 Why this matters:
   - SDXL can't generate consistent multi-angle images of the same object.

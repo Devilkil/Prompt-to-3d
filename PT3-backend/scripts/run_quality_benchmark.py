@@ -103,7 +103,7 @@ def wait_for_job(api_base: str, token: str, job_id: str, poll_seconds: int) -> d
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Run the 30-prompt Hunyuan quality benchmark through the live API."
+        description="Run the 50-prompt quality benchmark through the live API."
     )
     parser.add_argument("--api-base", default=os.environ.get("PT3_API_BASE", "http://127.0.0.1:8000"))
     parser.add_argument("--user-id", default=os.environ.get("PT3_BENCHMARK_USER", "admin"))

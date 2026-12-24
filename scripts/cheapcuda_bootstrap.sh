@@ -5,7 +5,7 @@ set -euo pipefail
 # This prepares the FastAPI backend, Supabase/R2-backed auth/history/files,
 # and a supervisor service. It intentionally does not download model weights.
 
-REPO_URL="${REPO_URL:-https://github.com/nikkvijay/Prompt-to-3d.git}"
+REPO_URL="${REPO_URL:-https://github.com/Devilkil/Prompt-to-3d.git}"
 APP_DIR="${APP_DIR:-/root/Prompt-to-3d}"
 APP_ARCHIVE="${APP_ARCHIVE:-/tmp/prompt-to-3d-backend-upload.tar.gz}"
 BACKEND_DIR="$APP_DIR/PT3-backend"
@@ -74,7 +74,8 @@ HUNYUAN_MODEL_PATH=/root/models/hunyuan3d-2.1
 HUNYUAN_FINETUNED_MODEL_PATH=
 HUNYUAN_SUBFOLDER=hunyuan3d-dit-v2-1
 HUNYUAN_REPO_PATH=/root/Hunyuan3D-2.1
-ADMIN_USER_IDS='["admin"]'
+# Register your account first, then list its user ID here to open the admin panel.
+ADMIN_USER_IDS='[]'
 EOF
   chmod 600 .env
 else

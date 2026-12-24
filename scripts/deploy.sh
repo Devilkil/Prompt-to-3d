@@ -1,28 +1,20 @@
-#!/bin/bash
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-# Prompt-to-3D  â€”  Deploy / update on running pod
+#!/usr/bin/env bash
+# Prompt-to-3D: update to the latest code and restart the backend on a GPU server.
 #
-# Run this every time you push new code from local machine:
-#   bash deploy.sh
+#   bash scripts/deploy.sh
 #
-# What it does:
-#   1. git pull latest code from GitHub
-#   2. Kill existing backend
-#   3. Restart with updated code
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-set -e
+# Runs in the foreground. Start it inside tmux to keep it alive after you disconnect.
+set -euo pipefail
 
-WORKSPACE="/workspace/Prompt-to-3d"
+WORKSPACE="${WORKSPACE:-/workspace/Prompt-to-3d}"
 
-echo "[deploy] Pulling latest code from GitHub â€¦"
-cd "$WORKSPACE"
-git pull origin main
+echo "[deploy] Pulling the latest code"
+git -C "$WORKSPACE" pull --ff-only origin main
 
-echo "[deploy] Stopping existing backend â€¦"
-pkill -f uvicorn 2>/dev/null && echo "[deploy] Stopped." || echo "[deploy] Nothing running."
-sleep 1
+echo "[deploy] Stopping the running backend, if any"
+# The backend is started as "python run.py", so that is the name to look for.
+pkill -f "[p]ython run\.py" && sleep 2 || echo "[deploy] Nothing was running"
 
-echo "[deploy] Starting backend â€¦"
+echo "[deploy] Starting the backend"
 cd "$WORKSPACE/PT3-backend"
-source venv/bin/activate
-python run.py
+exec venv/bin/python run.py

@@ -7,11 +7,11 @@ Pillow>=10.0.0
 datasets>=2.19.0
 peft>=0.10.0
 
-# Hunyuan3D-2 local inference
-# Install from the official repo:
-#   git clone https://github.com/Tencent/Hunyuan3D-2
-#   cd Hunyuan3D-2 && pip install -e .
-# hy3dgen is provided by that package.
+# Hunyuan3D-2.1 (default) is installed from its own repository, not from PyPI:
+#   git clone https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1
+#   pip install -r Hunyuan3D-2.1/requirements.txt
+#   then set HUNYUAN_REPO_PATH in .env to the cloned folder
+# See docs/deployment.md, which also covers the Hunyuan3D-2.0 fallback.
 
 # PyTorch with CUDA (install separately for the right CUDA version):
 #   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
