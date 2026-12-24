@@ -10,6 +10,7 @@ export interface User {
   user_id: string
   display_name: string
   created_at: string
+  is_admin: boolean
 }
 
 export interface AuthResponse {

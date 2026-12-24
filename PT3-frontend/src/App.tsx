@@ -27,6 +27,7 @@ const DEV_USER: User = {
   user_id: 'dev',
   display_name: 'Dev User',
   created_at: '2026-01-01T00:00:00+00:00',
+  is_admin: false,
 }
 
 const ThreeViewer = lazy(() => import('@/components/Viewer/ThreeViewer'))
@@ -718,7 +719,7 @@ export default function App() {
 
   const refreshTrainingAdmin = useCallback(
     async (activeToken = token) => {
-      if (!activeToken || user?.user_id !== 'admin') return
+      if (!activeToken || !user?.is_admin) return
       setTrainingLoading(true)
       try {
         const [nextJobs, nextExamples, nextConfig] = await Promise.all([
@@ -735,7 +736,7 @@ export default function App() {
         setTrainingLoading(false)
       }
     },
-    [token, user?.user_id],
+    [token, user?.is_admin],
   )
 
   const markTrainingExample = async (job: JobSummary, failureLabel: TrainingFailureLabel) => {
@@ -827,20 +828,13 @@ export default function App() {
               </label>
             )}
             <label>
-              <span className="password-label-row">
-                Password
-                {!isSignup && (
-                  <button className="forgot-link" type="button">
-                    forgot password
-                  </button>
-                )}
-              </span>
+              <span className="password-label-row">Password</span>
               <input
                 autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
                 type="password"
                 value={authForm.password}
                 onChange={(event) => setAuthForm({ ...authForm, password: event.target.value })}
-                placeholder="8+ characters"
+                placeholder="12+ characters"
               />
             </label>
             {authError && <p className="form-error">{authError}</p>}
@@ -874,7 +868,7 @@ export default function App() {
                   <br />
                   Into 3D Reality
                 </h2>
-                <p>Generate production-ready 3D models from simple text prompts in minutes.</p>
+                <p>Generate downloadable 3D models from a simple text prompt or a single image.</p>
               </>
             ) : (
               <>
@@ -893,6 +887,8 @@ export default function App() {
   }
 
   const latestGlbJob = jobs.find((job) => job.status === 'done' && job.has_glb)
+  // A model on screen means every step is finished, whatever order the updates arrived in.
+  const shownStepIndex = modelLoaded ? GENERATION_STEPS.length - 1 : generationStepIndex
   const visibleJobs = jobs.slice(0, visibleModelCount)
   const hasMoreModels = jobs.length > visibleModelCount
   const isModelsEmpty = !jobsLoading && visibleJobs.length === 0
@@ -1093,12 +1089,9 @@ export default function App() {
                     alt={selectedJob?.prompt || 'Generated SDXL preview'}
                   />
                 ) : (
-                  <img
-                    className="full-model-side-placeholder"
-                    src="/generation-side-preview.png"
-                    alt=""
-                    aria-hidden="true"
-                  />
+                  <p className="full-model-side-empty">
+                    {selectedJob?.has_image ? 'Loading image' : 'Image preview unavailable'}
+                  </p>
                 )}
                 <button
                   disabled={!selectedJob?.has_glb}
@@ -1204,7 +1197,7 @@ export default function App() {
               <ol className="generation-steps">
                 {GENERATION_STEPS.map((step, index) => (
                   <li
-                    className={`generation-step ${index < generationStepIndex ? 'complete' : ''} ${index === generationStepIndex ? 'active' : ''}`}
+                    className={`generation-step ${index < shownStepIndex ? 'complete' : ''} ${index === shownStepIndex ? 'active' : ''}`}
                     key={step}
                   >
                     <span aria-hidden="true" />
@@ -1327,7 +1320,7 @@ export default function App() {
               </form>
 
               <div className="profile-card-actions">
-                {user.user_id === 'admin' && (
+                {user.is_admin && (
                   <button className="profile-secondary-button" onClick={handleAdminExport} type="button">
                     Export data sheet
                   </button>
@@ -1354,7 +1347,7 @@ export default function App() {
             </section>
           </section>
 
-          {user.user_id === 'admin' && (
+          {user.is_admin && (
             <section className="training-card profile-admin-card">
               <div className="panel-heading">
                 <div>

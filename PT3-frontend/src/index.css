@@ -188,17 +188,11 @@ button:disabled {
   gap: 16px;
 }
 
-.forgot-link,
 .auth-switch button {
   border: 0;
   background: transparent;
   color: #0c45d8;
   font-weight: 500;
-}
-
-.forgot-link {
-  padding: 0;
-  font-size: 14px;
 }
 
 .auth-page .auth-form input {
@@ -428,16 +422,6 @@ button:disabled {
 
   .auth-panel:not(.signup-panel) .password-label-row {
     height: 21px;
-  }
-
-  .auth-panel:not(.signup-panel) .forgot-link {
-    width: 83px;
-    height: 17px;
-    color: #0c2a92;
-    font-size: 10px;
-    font-weight: 500;
-    line-height: normal;
-    text-align: left;
   }
 
   .auth-panel:not(.signup-panel) .form-error {
@@ -1364,9 +1348,9 @@ button:disabled {
 
 .full-model-title {
   position: absolute;
-  left: 574px;
+  left: 490px;
   top: 144.1px;
-  width: 292px;
+  width: 460px;
   height: 54px;
   margin: 0;
   color: #000000;
@@ -1403,7 +1387,7 @@ button:disabled {
 .full-model-download {
   position: absolute;
   top: 6.56px;
-  right: 129.46px;
+  right: 9.46px;
   z-index: 4;
   display: grid;
   width: 40px;
@@ -1448,6 +1432,18 @@ button:disabled {
   margin: 0;
   object-fit: cover;
   object-position: center;
+}
+
+.full-model-side-empty {
+  display: grid;
+  height: 100%;
+  margin: 0;
+  place-items: center;
+  padding: 0 24px;
+  color: #3a5b22;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
 }
 
 .full-model-side-preview .model-preview-canvas,

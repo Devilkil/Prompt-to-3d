@@ -69,7 +69,7 @@ const ThreeViewer = forwardRef<ViewerHandle, ThreeViewerProps>(
       object3D.position.z -= center.z
 
       const maxDim = Math.max(size.x, size.y, size.z) || 1
-      const dist = maxDim * 2.3
+      const dist = maxDim * 1.25
       camera.position.set(dist * 1.05, dist * 0.78, dist * 1.08)
       controls.target.set(0, size.y * 0.45, 0)
       controls.minDistance = Math.max(maxDim * 0.7, 0.4)
@@ -94,6 +94,9 @@ const ThreeViewer = forwardRef<ViewerHandle, ThreeViewerProps>(
       currentModelRef.current.traverse((child) => {
         const mesh = child as THREE.Mesh
         if (mesh.isMesh) {
+          // Generated GLBs often carry positions only. Without normals the lights
+          // cannot shade the surface and the model renders as a flat silhouette.
+          if (!mesh.geometry.attributes.normal) mesh.geometry.computeVertexNormals()
           normalizeMaterial(mesh)
           mesh.castShadow = false
           mesh.receiveShadow = false
@@ -165,9 +168,10 @@ const ThreeViewer = forwardRef<ViewerHandle, ThreeViewerProps>(
         }, 1200)
       })
 
-      // Lights
-      scene.add(new THREE.AmbientLight(0xffffff, 2.2))
-      const hemi = new THREE.HemisphereLight(0xffffff, 0xe0e0dc, 2.0)
+      // Lights: one strong key and weak fills, so surface detail stays readable
+      // and pale models do not clip to white.
+      scene.add(new THREE.AmbientLight(0xffffff, 0.25))
+      const hemi = new THREE.HemisphereLight(0xffffff, 0x8a8a86, 1.2)
       hemi.position.set(0, 8, 0)
       scene.add(hemi)
       const addDir = (color: number, intensity: number, x: number, y: number, z: number) => {
@@ -175,10 +179,9 @@ const ThreeViewer = forwardRef<ViewerHandle, ThreeViewerProps>(
         l.position.set(x, y, z)
         scene.add(l)
       }
-      addDir(0xffffff, 2.0, 5, 8, 6)
-      addDir(0xffffff, 1.3, -5, 4, 3)
-      addDir(0xffffff, 1.2, 0, 3, 8)
-      addDir(0xffffff, 0.9, 0, 5, -7)
+      addDir(0xffffff, 2.6, 5, 8, 6)
+      addDir(0xffffff, 0.6, -5, 3, 3)
+      addDir(0xffffff, 0.5, 0, 5, -7)
 
       // Floor + grid
       const floor = new THREE.Mesh(
