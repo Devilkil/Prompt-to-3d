@@ -1,386 +1,164 @@
-# Prompt-to-3D: Turn Ideas Into Interactive 3D Assets
+# Prompt-to-3D
 
-[![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![SDXL](https://img.shields.io/badge/Image-SDXL-FF9D00?style=flat-square)](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0)
-[![Hunyuan3D](https://img.shields.io/badge/3D-Hunyuan3D--2.1-6C63FF?style=flat-square)](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1)
-[![Three.js](https://img.shields.io/badge/Viewer-Three.js-black?style=flat-square&logo=threedotjs)](https://threejs.org/)
-[![Vercel](https://img.shields.io/badge/Frontend-Vercel-black?style=flat-square&logo=vercel)](https://vercel.com/)
+**A self-hosted web app that turns a text prompt or a single image into a downloadable 3D model (GLB), with user accounts, a private model library and a 3D viewer in the browser.**
 
----
+[![CI](https://github.com/Devilkil/Prompt-to-3d/actions/workflows/ci.yml/badge.svg)](https://github.com/Devilkil/Prompt-to-3d/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Devilkil/Prompt-to-3d)](https://github.com/Devilkil/Prompt-to-3d/releases)
+[![License: MIT](https://img.shields.io/github/license/Devilkil/Prompt-to-3d)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](docs/deployment.md)
+[![React 19](https://img.shields.io/badge/react-19-61DAFB?logo=react&logoColor=black)](PT3-frontend)
 
-## Overview
+![A side-view concept image of a white car, next to the 3D mesh generated from it, slowly rotating](docs/images/demo.gif)
 
-**Prompt-to-3D** is a full-stack AI application that transforms a text prompt or uploaded reference image into a downloadable `.glb` 3D model.
+<sub>A concept image and the mesh the app made from it. Nothing was edited by hand; the mesh is lit for this page.</sub>
 
-The application combines two pretrained generative models into one authenticated workflow:
+Most open image-to-3D projects are research code or single-user demos. Prompt-to-3D is the application around the model: several people can sign in to one GPU server, generate models, and find their own work again later.
 
-```text
-Text prompt -> Stable Diffusion XL -> concept image -> Hunyuan3D-2.1 -> GLB model
-Uploaded image ---------------------------------------> Hunyuan3D-2.1 -> GLB model
-```
+- **Text to 3D:** Stable Diffusion XL draws a concept image, then Hunyuan3D-2.1 builds the mesh.
+- **Image to 3D:** upload a PNG, JPEG or WebP and skip the drawing step.
+- **Your hardware, your files:** no paid generation API. Prompts, images and models stay on servers you choose.
 
-It is designed for rapid creation of products, props, game assets, prototypes, and visual concepts. The project is an **applied AI engineering system**: it integrates existing models with authentication, job management, persistent storage, progress tracking, and an interactive browser viewer.
+[Quick start](#quick-start) · [Generate models](#generate-models) · [How it works](#how-it-works) · [Limits](#limits) · [Documentation](#documentation)
 
-[Open the frontend](https://prompt-to-3d-frontend.vercel.app)
+## What you get
 
-> The hosted frontend requires the separate GPU backend to be online before generation can run.
+![The Create page: a generated car mesh in the 3D viewer, its concept image, the progress steps and the prompt box](docs/images/app-create.png)
 
----
-
-## Features
-
-- **Text-to-3D generation** using SDXL followed by Hunyuan3D-2.1.
-- **Image-to-3D generation** that skips SDXL when a user uploads a reference image.
-- **Authenticated profiles** with registration, login, password changes, and logout.
-- **Private model history** so each user sees only their own jobs and assets.
-- **Interactive 3D viewer** with orbit controls, auto-rotation, framing, and loading progress.
-- **Image and GLB downloads** from the Create, My Models, and full-viewer pages.
-- **Quality presets** for fast, balanced, and higher-quality generation.
-- **Persistent metadata** through SQLite or Supabase Postgres.
-- **Persistent assets** through local storage or Cloudflare R2.
-- **SDXL LoRA support** for loading an optional trained adapter during inference.
-- **Admin training workflow** for labeling failures and exporting curated examples.
-- **Responsive React interface** for desktop and mobile use.
-
----
-
-## Architecture
-
-```mermaid
-flowchart LR
-    U["User"] --> F["React + Vite frontend"]
-    F -->|"Bearer-authenticated API"| B["FastAPI backend"]
-    B --> D["SQLite or Supabase Postgres"]
-    B --> S["SDXL text-to-image"]
-    S --> I["PNG concept image"]
-    I --> H["Hunyuan3D-2.1 image-to-3D"]
-    H --> G["GLB model"]
-    I --> R["Local disk or Cloudflare R2"]
-    G --> R
-    R --> V["Three.js viewer and downloads"]
-```
-
-### Production layout
-
-| Layer | Service |
+| | |
 | --- | --- |
-| Web interface | React application deployed on Vercel |
-| API and AI inference | FastAPI on a CUDA GPU server such as CheapCUDA |
-| User and job metadata | Supabase Postgres, with SQLite available locally |
-| Images and 3D files | Cloudflare R2, with local disk available for development |
-| 3D visualization | Three.js and `GLTFLoader` in the browser |
+| **3D viewer** | Orbit, zoom and inspect each mesh in the browser, then download the GLB or the concept image |
+| **Private library** | Every account sees only its own jobs, images and models |
+| **Three quality presets** | `fast`, `balanced` and `quality` trade speed for mesh detail |
+| **Accounts** | Registration, login, password change, expiring sessions and login rate limits |
+| **Storage options** | SQLite and local disk by default; Postgres and Cloudflare R2 when the GPU server is temporary |
+| **REST API** | Everything the interface does is available over HTTP, with interactive docs at `/docs` |
+| **Admin review** | Label good and bad results and export them as CSV, for example to prepare training data |
+| **LoRA support** | Load your own SDXL LoRA to steer the concept images |
 
-Vercel hosts only the frontend. SDXL and Hunyuan3D require a CUDA-capable server and are not executed inside Vercel functions.
+![Three generated meshes: an armoured figure with a sword, a character bust with braided hair, and a car](docs/images/gallery.png)
 
----
+<sub>Unedited meshes made with this project in May 2026, when Hunyuan3D-2.0 was the default model. The current default is 2.1.</sub>
 
-## How It Works
+## Quick start
 
-### Text to 3D
+This runs the web app on your computer. It needs no GPU, so you can look around first. You need Python 3.10 or newer, and Node.js 20.19+ or 22.12+.
 
-1. The user signs in and enters a prompt.
-2. The frontend creates an authenticated generation job.
-3. SDXL expands the prompt into a clean, centered product-style concept image.
-4. The image is normalized, cropped, padded, and prepared for reconstruction.
-5. Hunyuan3D-2.1 reconstructs the object and exports a GLB model.
-6. The image and model are saved locally or uploaded to Cloudflare R2.
-7. The frontend polls the job status and displays the image and interactive model.
-
-### Uploaded image to 3D
-
-1. The user uploads a PNG, JPEG, or WebP image up to 12 MB.
-2. The backend validates and normalizes the file.
-3. SDXL is skipped.
-4. Hunyuan3D converts the reference image directly into a GLB.
-5. The result appears in the same viewer and private history.
-
-### Job states
-
-```text
-queued -> sdxl_running -> converting -> done
-                                      -> failed
-```
-
-The current GPU pipeline accepts one active generation at a time. A request made while the pipeline is busy returns HTTP `409`, allowing the UI to ask the user to retry after the active job finishes.
-
----
-
-## Technology Stack
-
-| Area | Technology |
-| --- | --- |
-| Frontend | React 19, TypeScript, Vite, Tailwind CSS |
-| 3D rendering | Three.js, GLTFLoader, OrbitControls |
-| Backend | Python, FastAPI, Uvicorn, Pydantic |
-| Text-to-image | Stable Diffusion XL with Hugging Face Diffusers |
-| Image-to-3D | Tencent Hunyuan3D-2.1 |
-| Authentication | PBKDF2-SHA256 password hashes and hashed bearer sessions |
-| Database | SQLite or Supabase Postgres |
-| Object storage | Local disk or Cloudflare R2 through its S3-compatible API |
-| Deployment | Vercel frontend and a separate CUDA GPU backend |
-
----
-
-## Project Structure
-
-```text
-Prompt-to-3d/
-|-- PT3-frontend/
-|   |-- public/                         # Static UI assets
-|   |-- src/
-|   |   |-- App.tsx                    # Auth and application pages
-|   |   |-- components/Viewer/
-|   |   |   `-- ThreeViewer.tsx        # Interactive GLB viewer
-|   |   |-- constant/index.ts          # API endpoint configuration
-|   |   |-- lib/api.ts                 # Authenticated API client
-|   |   `-- types/index.ts             # Shared frontend types
-|   |-- package.json
-|   `-- vercel.json
-|-- PT3-backend/
-|   |-- app/
-|   |   |-- core/                      # Auth, database, limits, job state
-|   |   |-- routes/                    # FastAPI endpoints
-|   |   |-- services/                  # Pipeline, storage, jobs, training data
-|   |   |-- config.py
-|   |   `-- main.py
-|   |-- pipeline/
-|   |   `-- sdxl_generate.py           # SDXL inference process
-|   |-- scripts/                       # Migration, R2, benchmark and LoRA tools
-|   |-- tests/
-|   |-- requirements.txt
-|   `-- run.py
-|-- .gitignore
-`-- README.md
-```
-
-Model weights, generated files, databases, training datasets, logs, and environment files are intentionally excluded from Git.
-
----
-
-## Getting Started
-
-### 1. Clone the repository
+**1. Get the code**
 
 ```bash
-git clone https://github.com/nikkvijay/Prompt-to-3d.git
+git clone https://github.com/Devilkil/Prompt-to-3d.git
 cd Prompt-to-3d
 ```
 
-### 2. Start the backend
+**2. Start the backend**
 
-```powershell
+```bash
 cd PT3-backend
 python -m venv venv
-.\venv\Scripts\Activate.ps1
+source venv/bin/activate        # Windows PowerShell: .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 python run.py
 ```
 
-The API will be available at `http://127.0.0.1:8000`.
+The API is now at `http://127.0.0.1:8000`, with interactive docs at `http://127.0.0.1:8000/docs`.
 
-The AI pipeline additionally needs a CUDA-compatible PyTorch installation and the dependencies listed in `PT3-backend/pipeline/requirements.txt`. Hunyuan3D must be installed according to its upstream repository instructions.
+**3. Start the web interface** in a second terminal
 
-### 3. Start the frontend
-
-```powershell
+```bash
 cd PT3-frontend
-npm install
+npm ci
 npm run dev
 ```
 
-The frontend will be available at `http://localhost:5173`.
+Open `http://localhost:5173` and create an account. On Windows, `start.bat` starts both parts after this first setup.
 
----
+Until the AI models are installed, a generation request ends as a failed job with the reason shown. Everything else works.
 
-## Environment Configuration
+## Generate models
 
-Create `PT3-backend/.env`:
+Generation needs an NVIDIA GPU.
 
-```env
-HOST=127.0.0.1
-PORT=8000
-ALLOWED_ORIGINS=["http://localhost:5173"]
+| | |
+| --- | --- |
+| **GPU memory** | 10 GB for Hunyuan3D-2.1 shape generation, according to its authors. The `quality` preset uses its highest resolution from 22 GB |
+| **Disk** | About 15 GB for model weights, downloaded on the first run |
+| **Python** | 3.10 or 3.11, because Hunyuan3D-2.1 pins packages that have no builds for newer versions |
 
-# Leave empty to use local SQLite.
-DATABASE_URL=
+On a fresh Ubuntu GPU server, one script installs the backend and Hunyuan3D-2.1:
 
-SDXL_MODEL_PATH=stabilityai/stable-diffusion-xl-base-1.0
-SDXL_LORA_PATH=
-SDXL_LORA_SCALE=1.0
-
-HUNYUAN_MODEL_PATH=tencent/Hunyuan3D-2.1
-HUNYUAN_SUBFOLDER=hunyuan3d-dit-v2-1
-HUNYUAN_FINETUNED_MODEL_PATH=
-
-# Leave all four empty to use local output storage.
-R2_ACCOUNT_ID=
-R2_ACCESS_KEY_ID=
-R2_SECRET_ACCESS_KEY=
-R2_BUCKET_NAME=
+```bash
+curl -fsSLO https://raw.githubusercontent.com/Devilkil/Prompt-to-3d/main/scripts/cloud_setup.sh
+bash cloud_setup.sh
 ```
 
-Create `PT3-frontend/.env.local`:
+The [deployment guide](docs/deployment.md) covers manual installation, Docker, hosting the interface on Vercel, and keeping your data when a rented GPU goes away.
 
-```env
-VITE_API_URL=http://127.0.0.1:8000
-VITE_AUTH_DISABLED=false
+### Use it from code
+
+```bash
+API=http://127.0.0.1:8000
+
+TOKEN=$(curl -s -X POST $API/auth/login -H 'Content-Type: application/json' \
+  -d '{"user_id":"ada","password":"<your password>"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
+curl -X POST $API/generate -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"prompt":"a ceramic teapot with a curved spout","quality_preset":"balanced"}'
+# {"status":"started","job_id":"8a5d4f180e","quality_preset":"balanced"}
+
+curl $API/status/8a5d4f180e -H "Authorization: Bearer $TOKEN"                          # poll until "done"
+curl -o teapot.glb $API/glb/8a5d4f180e.glb -H "Authorization: Bearer $TOKEN"           # download
 ```
 
-Never commit real database URLs, passwords, access keys, tokens, SSH keys, or live GPU addresses. Configure production values in the Vercel and GPU-server dashboards.
+See the [API guide](docs/api.md) for every route.
 
----
+## How it works
 
-## Main API Routes
-
-| Method | Route | Purpose |
-| --- | --- | --- |
-| `GET` | `/health` | Backend and pipeline health |
-| `POST` | `/auth/register` | Create an account |
-| `POST` | `/auth/login` | Start an authenticated session |
-| `GET` | `/auth/me` | Load the current profile |
-| `POST` | `/auth/change-password` | Change the current password |
-| `POST` | `/auth/logout` | Revoke the current session |
-| `POST` | `/generate` | Start text-to-3D generation |
-| `POST` | `/generate/image` | Start image-to-3D generation |
-| `GET` | `/status/{job_id}` | Read generation progress |
-| `GET` | `/jobs` | List the current user's jobs |
-| `GET` | `/image/{job_id}` | Download the job image |
-| `GET` | `/glb/{job_id}.glb` | Download the job model |
-| `GET` | `/glb-url/{job_id}` | Request a temporary direct R2 URL |
-
-Protected routes require:
-
-```http
-Authorization: Bearer <access_token>
+```mermaid
+flowchart LR
+    T["Text prompt"] --> S["SDXL<br/>concept image"]
+    U["Uploaded image"] --> P
+    S --> P["Remove background,<br/>crop and centre"]
+    P --> H["Hunyuan3D-2.1<br/>shape generation"]
+    H --> G["GLB mesh"]
+    G --> V["Browser viewer<br/>and download"]
 ```
 
-The backend checks job ownership before serving status, images, or models.
+A FastAPI backend runs one job at a time and frees GPU memory between the two models, so they never have to fit together. A React and Three.js interface follows the progress and shows the result. More in the [architecture guide](docs/architecture.md).
 
----
+## Limits
 
-## Storage
+- **Meshes have no colour or texture.** Only the shape stage of Hunyuan3D runs; the viewer shows a plain grey material.
+- **One job at a time.** A second request gets a "busy" answer until the first one finishes.
+- **The hidden side is a guess.** One image cannot show the back of an object. Thin parts, hands and lettering often come out wrong.
+- **Meshes are dense and unoptimised.** The examples above have 420,000 to 826,000 faces. Expect cleanup before games or 3D printing.
 
-### Database records
+## Documentation
 
-- users and password hashes
-- sessions and token hashes
-- generation jobs and statuses
-- prompts, timestamps, errors, and asset references
-- reviewed training examples and quality labels
+| Guide | Covers |
+| --- | --- |
+| [Deployment](docs/deployment.md) | GPU server, Docker, Vercel, storage, troubleshooting |
+| [Configuration](docs/configuration.md) | Every setting and its default |
+| [API](docs/api.md) | Routes, examples, job states, error codes |
+| [Architecture](docs/architecture.md) | Request flow, code map, data and security model |
+| [GPU server runbook](docs/gpu-server-runbook.md) | Rebuilding a rented GPU server quickly |
+| [LoRA training](docs/lora-training.md) | Training an SDXL adapter and checking that it helps |
+| [Changelog](CHANGELOG.md) | What changed in each version |
 
-### Generated assets
+## Contributing
 
-```text
-images/{user_id}/{job_id}.png
-models/{user_id}/{job_id}.glb
-```
+Bug reports, ideas and pull requests are welcome. Most of the project can be worked on without a GPU. Start with the [contributing guide](CONTRIBUTING.md). For security problems, follow the [security policy](SECURITY.md) instead of opening a detailed public issue.
 
-Cloudflare R2 is recommended for hosted use because GPU rentals can be deleted or restarted. Signed URLs allow completed GLBs to load directly from R2 instead of passing large model files through the GPU backend.
+If the project is useful to you, a star helps other people find it.
 
----
+## Licences
 
-## LoRA and Output Improvement
+The code in this repository is released under the [MIT License](LICENSE). The AI models are separate works with their own terms, which also apply to you:
 
-The repository supports an optional SDXL LoRA during inference:
+- **Hunyuan3D-2.1 and 2.0:** Tencent Hunyuan community licence. The [2.1 licence](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1/blob/main/LICENSE) does not cover use in the European Union, the United Kingdom or South Korea, and sets further conditions. Read it before you use or host the app.
+- **Stable Diffusion XL:** [CreativeML Open RAIL++-M licence](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md), which restricts some uses.
 
-```env
-SDXL_LORA_PATH=/absolute/path/to/lora-weights
-SDXL_LORA_SCALE=1.0
-```
+## Credits
 
-It also contains scripts for collecting examples, starting background SDXL LoRA training, checking training status, and exporting reviewed examples. This means the project is **LoRA-ready**, but the existence of the scripts alone does not prove that a trained adapter improves output.
+Built by [Atharv Hajare](https://github.com/Devilkil), with contributions from [nikkvijay](https://github.com/nikkvijay) and [Jignesh G Randhe](https://github.com/jgr-03).
 
-The recommended evaluation process is:
-
-1. Run a fixed product-and-prop benchmark with the base pipeline.
-2. Record image suitability, model completeness, mesh failures, preview success, and time.
-3. Train the SDXL LoRA using only curated images and captions.
-4. Repeat the same benchmark with the adapter enabled.
-5. Keep the adapter only when the measurements show a real improvement.
-
-Hunyuan3D fine-tuning should be treated as a later experiment after collecting enough high-quality image/3D pairs. Prompt conditioning, image validation, multi-view reconstruction, and mesh optimization are usually better first investments.
-
----
-
-## Testing
-
-Frontend checks:
-
-```powershell
-cd PT3-frontend
-npm run lint
-npm run build
-```
-
-Backend checks:
-
-```powershell
-cd PT3-backend
-python -m unittest discover -s tests
-python -m compileall app pipeline scripts tests
-```
-
-For a complete smoke test, verify registration, login, prompt generation, image upload, progress polling, My Models, full 3D viewing, image download, GLB download, profile loading, password change, and logout on desktop and mobile widths.
-
----
-
-## Use Cases
-
-- Game developers prototyping props and environment objects.
-- Product designers exploring early three-dimensional concepts.
-- Advertisers preparing interactive product mockups.
-- 3D artists creating a starting mesh for refinement.
-- Students studying end-to-end generative AI integration.
-- 3D-printing users creating rough concepts before cleanup.
-
----
-
-## Current Limitations
-
-- A single reference image cannot reveal every hidden side of an object.
-- Complex geometry, thin parts, hands, text, and reflective objects can fail.
-- Output quality depends strongly on the SDXL image and object silhouette.
-- Generated GLBs may need cleanup before production or 3D printing.
-- Model cold starts and high-quality presets can take significant time.
-- The current service runs one GPU generation at a time.
-- The GPU backend must remain online for new generation jobs.
-
----
-
-## Research Position
-
-This repository does not train a new foundation model or introduce a new neural architecture. Its contribution is the engineering and evaluation of a usable end-to-end system built from pretrained components.
-
-The project can become a stronger experimental contribution by publishing reproducible comparisons for:
-
-- base prompts versus 3D-aware prompt conditioning
-- single-view versus multi-view reconstruction
-- base SDXL versus SDXL with LoRA
-- raw versus optimized GLB files
-- fast, balanced, and quality inference presets
-
----
-
-## Security
-
-- Passwords are stored as salted PBKDF2-SHA256 hashes.
-- Bearer tokens are hashed before session storage.
-- Login attempts are rate-limited.
-- Sessions expire and can be revoked.
-- Job ownership is checked before private assets are returned.
-- CORS should be restricted to trusted frontend origins in production.
-- Exposed credentials must be rotated immediately.
-
-See a security issue? Do not publish credentials or exploit details in a public issue. Contact the repository owner privately.
-
----
-
-## License
-
-No open-source license file is currently included. Add a `LICENSE` file before distributing or reusing this project under a specific license.
-
----
- 
-Built as an end-to-end applied AI project: **prompt or image -> concept image -> 3D model -> interactive browser experience**.
+It stands on [Hunyuan3D](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1), [Stable Diffusion XL](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0), [Diffusers](https://github.com/huggingface/diffusers), [FastAPI](https://fastapi.tiangolo.com/), [React](https://react.dev/) and [Three.js](https://threejs.org/). This project is not affiliated with Tencent or Stability AI.
