@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
+from app.config import settings
 from app.core.auth import current_user
 from app.core.rate_limit import check_auth_rate_limit, clear_auth_rate_limit
 from app.schemas.auth import (
@@ -28,13 +29,13 @@ def _user_response(user) -> UserResponse:
         user_id=user.user_id,
         display_name=user.display_name,
         created_at=user.created_at,
+        is_admin=user.user_id in settings.admin_user_ids,
     )
 
 
 def _rate_client(request: Request) -> str:
-    forwarded_for = request.headers.get("x-forwarded-for", "")
-    if forwarded_for:
-        return forwarded_for.split(",", 1)[0].strip()[:64]
+    # Never read X-Forwarded-For here: any client can send it and so dodge the limit.
+    # Uvicorn already applies it to request.client for proxies in FORWARDED_ALLOW_IPS.
     return request.client.host if request.client else "unknown"
 
 

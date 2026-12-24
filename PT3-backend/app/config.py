@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     hunyuan_finetuned_model_path: str | None = None
     hunyuan_subfolder: str = "hunyuan3d-dit-v2-1"
     hunyuan_repo_path: str | None = None
+    zero123_gpu: int = 0  # Used only by the experimental zero123_runner module
 
     host: str = "127.0.0.1"  # Set to 0.0.0.0 on cloud to accept external traffic
     port: int = 8000
@@ -34,7 +35,9 @@ class Settings(BaseSettings):
     min_password_chars: int = 12
     auth_rate_limit_attempts: int = 5
     auth_rate_limit_window_seconds: int = 900
-    admin_user_ids: list[str] = ["admin"]
+    # User IDs with access to /admin. Empty by default: registration is open, so a
+    # built-in name would let whoever registers it first become an administrator.
+    admin_user_ids: list[str] = []
     allowed_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     database_url: str | None = None
     r2_account_id: str | None = None

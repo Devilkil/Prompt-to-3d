@@ -122,6 +122,39 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(old_login.status_code, 401)
         self.assertEqual(new_login.status_code, 200)
         self.assertEqual(revoked.status_code, 401)
+
+    def test_admin_access_is_opt_in(self) -> None:
+        self.assertEqual(type(settings).model_fields["admin_user_ids"].default, [])
+
+        settings.admin_user_ids = []
+        with self._client() as client:
+            token = self._register(client, "admin")
+            me = client.get("/auth/me", headers=self._auth(token))
+            denied = client.get("/admin/jobs", headers=self._auth(token))
+
+            settings.admin_user_ids = ["admin"]
+            promoted = client.get("/auth/me", headers=self._auth(token))
+            allowed = client.get("/admin/jobs", headers=self._auth(token))
+
+        self.assertFalse(me.json()["is_admin"])
+        self.assertEqual(denied.status_code, 403)
+        self.assertTrue(promoted.json()["is_admin"])
+        self.assertEqual(allowed.status_code, 200)
+
+    def test_login_rate_limit_ignores_forged_forwarded_header(self) -> None:
+        settings.auth_rate_limit_attempts = 3
+        with self._client() as client:
+            codes = [
+                client.post(
+                    "/auth/login",
+                    json={"user_id": "ratelimited", "password": "Strongpass123!"},
+                    headers={"X-Forwarded-For": f"203.0.113.{attempt}"},
+                ).status_code
+                for attempt in range(4)
+            ]
+
+        self.assertEqual(codes, [401, 401, 401, 429])
+
     def test_auth_rejects_weak_or_invalid_credentials(self) -> None:
         with self._client() as client:
             weak = client.post(

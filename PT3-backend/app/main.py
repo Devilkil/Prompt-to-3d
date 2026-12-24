@@ -27,7 +27,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Prompt-to-3D API",
     description="Generate 3D GLB models from text prompts via SDXL → Hunyuan3D pipeline.",
-    version="2.0.0",
+    version="2.1.0",
     lifespan=lifespan,
 )
 
